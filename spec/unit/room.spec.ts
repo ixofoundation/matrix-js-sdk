@@ -18,10 +18,10 @@ limitations under the License.
  * This is an internal module. See {@link MatrixClient} for the public class.
  */
 
-import { M_POLL_KIND_DISCLOSED, M_POLL_RESPONSE, M_POLL_START, PollStartEvent } from "matrix-events-sdk";
-
 import * as utils from "../test-utils/test-utils";
 import { emitPromise, type IMessageOpts } from "../test-utils/test-utils";
+import { M_POLL_KIND_DISCLOSED, M_POLL_RESPONSE, M_POLL_START } from "../../src/@types/polls";
+import { PollStartEvent } from "../../src/extensible_events_v1/PollStartEvent";
 import {
     Direction,
     DuplicateStrategy,
@@ -35,7 +35,6 @@ import {
     type IEvent,
     type IRelationsRequestOpts,
     type IStateEventWithRoomId,
-    type IStickyEvent,
     JoinRule,
     MatrixClient,
     MatrixEvent,
@@ -666,6 +665,27 @@ describe("Room", function () {
             expect(fetchParent).toHaveBeenCalledOnce();
             expect(fetchParent).toHaveBeenCalledWith(roomId, parent.getId());
             expect(room.relations.getAllChildEventsForEvent(parent.getId()!)).toEqual([reaction]);
+        });
+
+        it("should not see changes the caller makes to its array while waiting for a relation parent", async () => {
+            // ixo fork: addLiveEvents keeps working on a copy of the events (it used to be made by the removed
+            // message-retention filter), so an array changed by the caller mid-await does not change the result.
+            room.client.supportsThreads = () => true;
+            const parent = mkMessage();
+            const reaction = utils.mkReaction(parent, room.client, userA, roomId);
+            const parentFetched = Promise.withResolvers<IEvent>();
+            vi.spyOn(room.client, "fetchRoomEvent").mockReturnValue(parentFetched.promise);
+
+            const events = [reaction];
+            const addPromise = room.addLiveEvents(events, { addToState: false, fromCache: false });
+            await flushPromises();
+            const lateEvent = mkMessage();
+            events.push(lateEvent);
+            parentFetched.resolve(parent.event as IEvent);
+            await addPromise;
+
+            expect(room.timeline).not.toContain(lateEvent);
+            expect(events).toEqual([reaction, lateEvent]);
         });
     });
 
@@ -3928,6 +3948,15 @@ describe("Room", function () {
             expect(room.emit).toHaveBeenCalledWith(PollEvent.New, pollInstance);
         });
 
+        it("does not add a poll model for a poll start event without poll content", async () => {
+            const event = new MatrixEvent({ type: M_POLL_START.name, content: {}, room_id: roomId, event_id: "$x" });
+
+            await room.processPollEvents([event]);
+
+            expect(room.polls.get("$x")).toBeUndefined();
+            expect(room.emit).not.toHaveBeenCalledWith(PollEvent.New, expect.anything());
+        });
+
         it("keeps the existing poll model when a poll start event is processed again", async () => {
             const pollStartEvent = makePollStart("1");
             await room.processPollEvents([pollStartEvent]);
@@ -4377,78 +4406,6 @@ describe("Room", function () {
     it("saves and retrieves the bump stamp", () => {
         room.setBumpStamp(123456789);
         expect(room.getBumpStamp()).toEqual(123456789);
-    });
-
-    describe("should handle retention", () => {
-        let room: Room;
-        beforeEach(async () => {
-            vi.useFakeTimers();
-            const client = vi.mockObject(
-                new MatrixClient({
-                    baseUrl: "http://example.org",
-                    unstableMSC1763Retention: true,
-                }),
-            );
-            client.retentionPolicyService.getCached = vi.fn().mockReturnValue({
-                policies: {
-                    "*": {
-                        max_lifetime: 1000,
-                    },
-                },
-            });
-            client.supportsThreads.mockReturnValue(true);
-            room = new Room("!room:id", client, "@my:user");
-        });
-
-        it("should NOT filter live events before the retention period", async () => {
-            const events = [mkMessage({ ts: Date.now() - 999 })];
-            await room.addLiveEvents(events, { addToState: false });
-            expect(room.getLiveTimeline().getEvents()).toHaveLength(1);
-        });
-        it("should filter live events before the retention period", async () => {
-            const events = [mkMessage({ ts: Date.now() - 1000 })];
-            await room.addLiveEvents(events, { addToState: false });
-            expect(room.getLiveTimeline().getEvents()).toHaveLength(0);
-        });
-
-        const stickyEvent: IStickyEvent = {
-            event_id: "$foo:bar",
-            room_id: "!roomId",
-            type: "org.example.any_type",
-            msc4354_sticky: {
-                duration_ms: 15000,
-            },
-            content: {
-                msc4354_sticky_key: "foobar",
-            },
-            origin_server_ts: 0,
-            sender: "@alice:example.org",
-            unsigned: {},
-        };
-        it("should NOT filter sticky events before the retention period", async () => {
-            const events = [new MatrixEvent({ ...stickyEvent, origin_server_ts: Date.now() - 999 })];
-            room._unstable_addStickyEvents(events);
-            expect([...room._unstable_getStickyEvents()]).toHaveLength(1);
-        });
-        it("should filter sticky events after the retention period", async () => {
-            const events = [new MatrixEvent({ ...stickyEvent, origin_server_ts: Date.now() - 1000 })];
-            room._unstable_addStickyEvents(events);
-            expect([...room._unstable_getStickyEvents()]).toHaveLength(0);
-        });
-        it("should NOT filter threaded events before the retention period", async () => {
-            const threadRoot = mkMessage();
-            const threadResponse1 = mkThreadResponse(threadRoot, { ts: Date.now() - 999 });
-            await room.addLiveEvents([threadRoot], { addToState: false });
-            room.processThreadedEvents([threadResponse1], false);
-            expect(room.getThreads()).toHaveLength(1);
-        });
-        it("should filter threaded events after the retention period", async () => {
-            const threadRoot = mkMessage();
-            const threadResponse1 = mkThreadResponse(threadRoot, { ts: Date.now() - 1000 });
-            await room.addLiveEvents([threadRoot], { addToState: false });
-            room.processThreadedEvents([threadResponse1], false);
-            expect(room.getThreads()).toHaveLength(0);
-        });
     });
 
     describe("_unstable_addStickyEvents", () => {

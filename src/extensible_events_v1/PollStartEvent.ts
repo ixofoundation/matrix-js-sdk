@@ -14,8 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-import { NamespacedValue } from "matrix-events-sdk";
-
+import { NamespacedValue } from "./NamespacedValue.ts";
 import { MessageEvent } from "./MessageEvent.ts";
 import { type ExtensibleEventType, type IPartialEvent, isEventTypeSame, M_TEXT } from "../@types/extensible_events.ts";
 import {

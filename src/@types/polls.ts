@@ -14,15 +14,14 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-import { type EitherAnd, UnstableValue } from "matrix-events-sdk";
-
+import { UnstableValue } from "../extensible_events_v1/NamespacedValue.ts";
 import {
     type ExtensibleAnyMessageEventContent,
     type REFERENCE_RELATION,
     type RelatesToRelationship,
     type TSNamespace,
 } from "./extensible_events.ts";
-import { type EmptyObject } from "./common.ts";
+import { type EitherAnd, type EmptyObject } from "./common.ts";
 
 /**
  * Identifier for a disclosed poll.

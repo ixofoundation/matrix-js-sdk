@@ -31,19 +31,8 @@ import {
     type Store,
 } from "../../src/client";
 import { Filter } from "../../src/filter";
-import { DEFAULT_TREE_POWER_LEVELS_TEMPLATE } from "../../src/models/MSC3089TreeSpace";
-import {
-    EventType,
-    MsgType,
-    RelationType,
-    RoomCreateTypeField,
-    RoomType,
-    UNSTABLE_MSC3088_ENABLED,
-    UNSTABLE_MSC3088_PURPOSE,
-    UNSTABLE_MSC3089_TREE_SUBTYPE,
-} from "../../src/@types/event";
+import { EventType, MsgType, RelationType } from "../../src/@types/event";
 import { EventStatus, MatrixEvent } from "../../src/models/event";
-import { Preset } from "../../src/@types/partials";
 import { type ISendEventResponse } from "../../src/@types/requests";
 import { ReceiptType } from "../../src/@types/read_receipts";
 import * as testUtils from "../test-utils/test-utils";
@@ -60,7 +49,6 @@ import {
     EventTimeline,
     EventTimelineSet,
     getHttpUriForMxc,
-    type ICreateRoomOpts,
     type IPushRule,
     type IRequestOpts,
     MatrixError,
@@ -75,19 +63,12 @@ import {
 } from "../../src";
 import { supportsMatrixCall } from "../../src/webrtc/call";
 import { makeBeaconEvent } from "../test-utils/beacon";
-import {
-    IGNORE_INVITES_ACCOUNT_EVENT_KEY,
-    POLICIES_ACCOUNT_EVENT_TYPE,
-    PolicyRecommendation,
-    PolicyScope,
-} from "../../src/models/invites-ignorer";
 import { type QueryDict } from "../../src/utils";
 import { type SyncState } from "../../src/sync";
 import { StubStore } from "../../src/store/stub";
 import { type ServerSideSecretStorageImpl } from "../../src/secret-storage";
 import { KnownMembership } from "../../src/@types/membership";
 import { type RoomMessageEventContent } from "../../src/@types/events";
-import { makeDelegatedAuthMetadata } from "../test-utils/auth.ts";
 import { type CryptoBackend } from "../../src/common-crypto/CryptoBackend";
 import { SyncResponder } from "../test-utils/SyncResponder.ts";
 import { mockInitialApiRequests } from "../test-utils/mockEndpoints.ts";
@@ -131,15 +112,6 @@ type HttpLookup = {
     expectBody?: Record<string, any>;
     expectQueryParams?: QueryDict;
     thenCall?: () => void;
-};
-
-interface Options extends ICreateRoomOpts {
-    _roomId?: string;
-}
-
-type WrappedRoom = Room & {
-    _options: Options;
-    _state: Map<string, any>;
 };
 
 beforeEach(() => {
@@ -430,15 +402,13 @@ describe("MatrixClient", function () {
     });
 
     describe("stopClient", () => {
-        it("should stop serverCapabilitiesService and retentionPolicyService", () => {
+        it("should stop serverCapabilitiesService", () => {
             const serverCapsSpy = vi.spyOn((client as any).serverCapabilitiesService, "stop");
-            const retentionSpy = vi.spyOn(client.retentionPolicyService, "stop");
             (client as any).clientRunning = true;
 
             client.stopClient();
 
             expect(serverCapsSpy).toHaveBeenCalled();
-            expect(retentionSpy).toHaveBeenCalled();
         });
     });
 
@@ -1947,188 +1917,10 @@ describe("MatrixClient", function () {
         });
     });
 
-    it("should create (unstable) file trees", async () => {
-        const userId = "@test:example.org";
-        const roomId = "!room:example.org";
-        const roomName = "Test Tree";
-        const mockRoom = {} as unknown as Room;
-        const fn = vi.fn().mockImplementation((opts) => {
-            expect(opts).toMatchObject({
-                name: roomName,
-                preset: Preset.PrivateChat,
-                power_level_content_override: {
-                    ...DEFAULT_TREE_POWER_LEVELS_TEMPLATE,
-                    users: {
-                        [userId]: 100,
-                    },
-                },
-                creation_content: {
-                    [RoomCreateTypeField]: RoomType.Space,
-                },
-                initial_state: [
-                    {
-                        // We use `unstable` to ensure that the code is actually using the right identifier
-                        type: UNSTABLE_MSC3088_PURPOSE.unstable,
-                        state_key: UNSTABLE_MSC3089_TREE_SUBTYPE.unstable,
-                        content: {
-                            [UNSTABLE_MSC3088_ENABLED.unstable!]: true,
-                        },
-                    },
-                    {
-                        type: EventType.RoomEncryption,
-                        state_key: "",
-                        content: {
-                            algorithm: "m.megolm.v1.aes-sha2",
-                        },
-                    },
-                ],
-            });
-            return { room_id: roomId };
-        });
-        client.getUserId = () => userId;
-        client.createRoom = fn;
-        client.getRoom = (getRoomId) => {
-            expect(getRoomId).toEqual(roomId);
-            return mockRoom;
-        };
-        const tree = await client.unstableCreateFileTree(roomName);
-        expect(tree).toBeDefined();
-        expect(tree.roomId).toEqual(roomId);
-        expect(tree.room).toBe(mockRoom);
-        expect(fn.mock.calls.length).toBe(1);
-    });
-
-    it("should get (unstable) file trees with valid state", async () => {
-        const roomId = "!room:example.org";
-        const mockRoom = {
-            getMyMembership: () => KnownMembership.Join,
-            currentState: {
-                getStateEvents: (eventType, stateKey) => {
-                    if (eventType === EventType.RoomCreate) {
-                        expect(stateKey).toEqual("");
-                        return new MatrixEvent({
-                            content: {
-                                [RoomCreateTypeField]: RoomType.Space,
-                            },
-                        });
-                    } else if (eventType === UNSTABLE_MSC3088_PURPOSE.unstable) {
-                        // We use `unstable` to ensure that the code is actually using the right identifier
-                        expect(stateKey).toEqual(UNSTABLE_MSC3089_TREE_SUBTYPE.unstable);
-                        return new MatrixEvent({
-                            content: {
-                                [UNSTABLE_MSC3088_ENABLED.unstable!]: true,
-                            },
-                        });
-                    } else {
-                        throw new Error("Unexpected event type or state key");
-                    }
-                },
-            } as Room["currentState"],
-        } as unknown as Room;
-        client.getRoom = (getRoomId) => {
-            expect(getRoomId).toEqual(roomId);
-            return mockRoom;
-        };
-        const tree = client.unstableGetFileTreeSpace(roomId);
-        expect(tree).toBeDefined();
-        expect(tree!.roomId).toEqual(roomId);
-        expect(tree!.room).toBe(mockRoom);
-    });
-
-    it("should not get (unstable) file trees if not joined", async () => {
-        const roomId = "!room:example.org";
-        const mockRoom = {
-            getMyMembership: () => KnownMembership.Leave, // "not join"
-        } as unknown as Room;
-        client.getRoom = (getRoomId) => {
-            expect(getRoomId).toEqual(roomId);
-            return mockRoom;
-        };
-        const tree = client.unstableGetFileTreeSpace(roomId);
-        expect(tree).toBeFalsy();
-    });
-
-    it("should not get (unstable) file trees for unknown rooms", async () => {
-        const roomId = "!room:example.org";
-        client.getRoom = (getRoomId) => {
-            expect(getRoomId).toEqual(roomId);
-            return null; // imply unknown
-        };
-        const tree = client.unstableGetFileTreeSpace(roomId);
-        expect(tree).toBeFalsy();
-    });
-
-    it("should not get (unstable) file trees with invalid create contents", async () => {
-        const roomId = "!room:example.org";
-        const mockRoom = {
-            getMyMembership: () => KnownMembership.Join,
-            currentState: {
-                getStateEvents: (eventType, stateKey) => {
-                    if (eventType === EventType.RoomCreate) {
-                        expect(stateKey).toEqual("");
-                        return new MatrixEvent({
-                            content: {
-                                [RoomCreateTypeField]: "org.example.not_space",
-                            },
-                        });
-                    } else if (eventType === UNSTABLE_MSC3088_PURPOSE.unstable) {
-                        // We use `unstable` to ensure that the code is actually using the right identifier
-                        expect(stateKey).toEqual(UNSTABLE_MSC3089_TREE_SUBTYPE.unstable);
-                        return new MatrixEvent({
-                            content: {
-                                [UNSTABLE_MSC3088_ENABLED.unstable!]: true,
-                            },
-                        });
-                    } else {
-                        throw new Error("Unexpected event type or state key");
-                    }
-                },
-            } as Room["currentState"],
-        } as unknown as Room;
-        client.getRoom = (getRoomId) => {
-            expect(getRoomId).toEqual(roomId);
-            return mockRoom;
-        };
-        const tree = client.unstableGetFileTreeSpace(roomId);
-        expect(tree).toBeFalsy();
-    });
-
-    it("should not get (unstable) file trees with invalid purpose/subtype contents", async () => {
-        const roomId = "!room:example.org";
-        const mockRoom = {
-            getMyMembership: () => KnownMembership.Join,
-            currentState: {
-                getStateEvents: (eventType, stateKey) => {
-                    if (eventType === EventType.RoomCreate) {
-                        expect(stateKey).toEqual("");
-                        return new MatrixEvent({
-                            content: {
-                                [RoomCreateTypeField]: RoomType.Space,
-                            },
-                        });
-                    } else if (eventType === UNSTABLE_MSC3088_PURPOSE.unstable) {
-                        expect(stateKey).toEqual(UNSTABLE_MSC3089_TREE_SUBTYPE.unstable);
-                        return new MatrixEvent({
-                            content: {
-                                [UNSTABLE_MSC3088_ENABLED.unstable!]: false,
-                            },
-                        });
-                    } else {
-                        throw new Error("Unexpected event type or state key");
-                    }
-                },
-            } as Room["currentState"],
-        } as unknown as Room;
-        client.getRoom = (getRoomId) => {
-            expect(getRoomId).toEqual(roomId);
-            return mockRoom;
-        };
-        const tree = client.unstableGetFileTreeSpace(roomId);
-        expect(tree).toBeFalsy();
-    });
-
     it("should not POST /filter if a matching filter already exists", async function () {
-        httpLookups = [PUSH_RULES_RESPONSE, RTC_TRANSPORT_RESPONSE, SYNC_RESPONSE];
+        // The initial sync (inline filter) no longer waits for the filter, so it goes out before
+        // the RTC transports request that startClient starts after the sync loop.
+        httpLookups = [PUSH_RULES_RESPONSE, SYNC_RESPONSE, RTC_TRANSPORT_RESPONSE];
         const filterId = "ehfewf";
         vi.mocked(store.getFilterIdByName).mockReturnValue(filterId);
         const filter = new Filter("0", filterId);
@@ -3047,6 +2839,55 @@ describe("MatrixClient", function () {
             await client.startClient();
             expect(client.pollingTurnServers).toBe(true);
         });
+
+        // ixo fork: legacy calls were removed; TURN polling stays because the Portal feeds it to Element Call.
+        it("is false if VoIP is supported but disableVoip is set", async () => {
+            vi.mocked(supportsMatrixCall).mockReturnValue(true);
+            makeClient({ disableVoip: true });
+            await client.startClient();
+            expect(client.supportsVoip()).toBe(false);
+            expect(client.pollingTurnServers).toBe(false);
+        });
+
+        it("is false if VoIP is supported but canSupportVoip was switched off before start", async () => {
+            // The Portal's editor and @ixo/matrix-crdt set `canSupportVoip = false` to stop TURN polling.
+            vi.mocked(supportsMatrixCall).mockReturnValue(true);
+            makeClient();
+            expect(client.supportsVoip()).toBe(true);
+            (client as unknown as { canSupportVoip: boolean }).canSupportVoip = false;
+            await client.startClient();
+            expect(client.supportsVoip()).toBe(false);
+            expect(client.pollingTurnServers).toBe(false);
+        });
+
+        it("fetches TURN servers at start and every 10 minutes, and stops on stopClient", async () => {
+            vi.mocked(supportsMatrixCall).mockReturnValue(true);
+            makeClient();
+            const turnServer = vi.spyOn(client, "turnServer").mockResolvedValue({
+                uris: ["turn:turn.example.org"],
+                username: "user",
+                password: "pass",
+                ttl: 60,
+            });
+            const events: any[][] = [];
+            client.on(ClientEvent.TurnServers, (...args: any[]) => events.push(args));
+
+            await client.startClient();
+            await flushPromises();
+            expect(client.pollingTurnServers).toBe(true);
+            expect(turnServer).toHaveBeenCalledTimes(1);
+            const expected = [{ urls: ["turn:turn.example.org"], username: "user", credential: "pass" }];
+            expect(client.getTurnServers()).toEqual(expected);
+            expect(events).toEqual([[expected]]);
+
+            await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+            expect(turnServer).toHaveBeenCalledTimes(2);
+
+            client.stopClient();
+            expect(client.pollingTurnServers).toBe(false);
+            await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+            expect(turnServer).toHaveBeenCalledTimes(2);
+        });
     });
 
     describe("checkTurnServers", () => {
@@ -3140,8 +2981,7 @@ describe("MatrixClient", function () {
                 disableVoip: true,
             });
 
-            // Only check createCall / supportsVoip, avoid startClient
-            expect(client.createCall("!roomId:example.com")).toBeNull();
+            // Only check supportsVoip, avoid startClient
             expect(client.supportsVoip?.()).toBe(false);
         });
 
@@ -3158,360 +2998,6 @@ describe("MatrixClient", function () {
 
             // The call will trigger the request if VoIP is supported
             expect(fetchMock.callHistory.called(`${baseUrl}/_matrix/client/unstable/voip/turnServer`)).toBe(false);
-        });
-
-        it("should return null from createCall when disableVoip = true", () => {
-            const client = createClient({
-                baseUrl,
-                accessToken,
-                userId,
-                disableVoip: true,
-            });
-
-            expect(client.createCall("!roomId:example.com")).toBeNull();
-        });
-    });
-
-    describe("support for ignoring invites", () => {
-        beforeEach(() => {
-            // Mockup `getAccountData`/`setAccountData`.
-            const dataStore = new Map();
-            client.setAccountData = function (eventType, content) {
-                dataStore.set(eventType, content);
-                return Promise.resolve({});
-            };
-            client.getAccountData = function (eventType) {
-                const data = dataStore.get(eventType);
-                return new MatrixEvent({
-                    content: data,
-                });
-            };
-
-            // Mockup `createRoom`/`getRoom`/`joinRoom`, including state.
-            const rooms = new Map();
-            client.createRoom = function (options: Options = {}) {
-                const roomId = options["_roomId"] || `!room-${rooms.size}:example.org`;
-                const state = new Map<string, any>();
-                const room = {
-                    roomId,
-                    _options: options,
-                    _state: state,
-                    getUnfilteredTimelineSet: function () {
-                        return {
-                            getLiveTimeline: function () {
-                                return {
-                                    getState: function (direction) {
-                                        expect(direction).toBe(EventTimeline.FORWARDS);
-                                        return {
-                                            getStateEvents: function (type) {
-                                                const store = state.get(type) || {};
-                                                return Object.keys(store).map((key) => store[key]);
-                                            },
-                                        };
-                                    },
-                                } as EventTimeline;
-                            },
-                        };
-                    },
-                } as unknown as WrappedRoom;
-                rooms.set(roomId, room);
-                return Promise.resolve({ room_id: roomId });
-            };
-            client.getRoom = function (roomId) {
-                return rooms.get(roomId);
-            };
-            client.joinRoom = async function (roomId) {
-                return this.getRoom(roomId)! || this.createRoom({ _roomId: roomId } as ICreateRoomOpts);
-            };
-
-            // Mockup state events
-            client.sendStateEvent = function (roomId, type, content) {
-                const room = this.getRoom(roomId) as WrappedRoom;
-                const state: Map<string, any> = room._state;
-                let store = state.get(type);
-                if (!store) {
-                    store = {};
-                    state.set(type, store);
-                }
-                const eventId = `$event-${Math.random()}:example.org`;
-                store[eventId] = {
-                    getId: function () {
-                        return eventId;
-                    },
-                    getRoomId: function () {
-                        return roomId;
-                    },
-                    getContent: function () {
-                        return content;
-                    },
-                };
-                return Promise.resolve({ event_id: eventId });
-            };
-            client.redactEvent = function (roomId, eventId) {
-                const room = this.getRoom(roomId) as WrappedRoom;
-                const state: Map<string, any> = room._state;
-                for (const store of state.values()) {
-                    delete store[eventId!];
-                }
-                return Promise.resolve({ event_id: "$" + eventId + "-" + Math.random() });
-            };
-        });
-
-        it("should initialize and return the same `target` consistently", async () => {
-            const target1 = await client.ignoredInvites.getOrCreateTargetRoom();
-            const target2 = await client.ignoredInvites.getOrCreateTargetRoom();
-            expect(target1).toBeTruthy();
-            expect(target1).toBe(target2);
-        });
-
-        it("should initialize and return the same `sources` consistently", async () => {
-            const sources1 = await client.ignoredInvites.getOrCreateSourceRooms();
-            const sources2 = await client.ignoredInvites.getOrCreateSourceRooms();
-            expect(sources1).toBeTruthy();
-            expect(sources1).toHaveLength(1);
-            expect(sources1).toEqual(sources2);
-        });
-
-        it("should initially not reject any invite", async () => {
-            const rule = await client.ignoredInvites.getRuleForInvite({
-                sender: "@foobar:example.org",
-                roomId: "!snafu:somewhere.org",
-            });
-            expect(rule).toBeFalsy();
-        });
-
-        it("should reject invites once we have added a matching rule in the target room (scope: user)", async () => {
-            await client.ignoredInvites.addRule(PolicyScope.User, "*:example.org", "just a test");
-
-            // We should reject this invite.
-            const ruleMatch = await client.ignoredInvites.getRuleForInvite({
-                sender: "@foobar:example.org",
-                roomId: "!snafu:somewhere.org",
-            });
-            expect(ruleMatch).toBeTruthy();
-            expect(ruleMatch!.getContent()).toMatchObject({
-                recommendation: "m.ban",
-                reason: "just a test",
-            });
-
-            // We should let these invites go through.
-            const ruleWrongServer = await client.ignoredInvites.getRuleForInvite({
-                sender: "@foobar:somewhere.org",
-                roomId: "!snafu:somewhere.org",
-            });
-            expect(ruleWrongServer).toBeFalsy();
-
-            const ruleWrongServerRoom = await client.ignoredInvites.getRuleForInvite({
-                sender: "@foobar:somewhere.org",
-                roomId: "!snafu:example.org",
-            });
-            expect(ruleWrongServerRoom).toBeFalsy();
-        });
-
-        it("should reject invites once we have added a matching rule in the target room (scope: server)", async () => {
-            const REASON = `Just a test ${Math.random()}`;
-            await client.ignoredInvites.addRule(PolicyScope.Server, "example.org", REASON);
-
-            // We should reject these invites.
-            const ruleSenderMatch = await client.ignoredInvites.getRuleForInvite({
-                sender: "@foobar:example.org",
-                roomId: "!snafu:somewhere.org",
-            });
-            expect(ruleSenderMatch).toBeTruthy();
-            expect(ruleSenderMatch!.getContent()).toMatchObject({
-                recommendation: "m.ban",
-                reason: REASON,
-            });
-
-            const ruleRoomMatch = await client.ignoredInvites.getRuleForInvite({
-                sender: "@foobar:somewhere.org",
-                roomId: "!snafu:example.org",
-            });
-            expect(ruleRoomMatch).toBeTruthy();
-            expect(ruleRoomMatch!.getContent()).toMatchObject({
-                recommendation: "m.ban",
-                reason: REASON,
-            });
-
-            // We should let these invites go through.
-            const ruleWrongServer = await client.ignoredInvites.getRuleForInvite({
-                sender: "@foobar:somewhere.org",
-                roomId: "!snafu:somewhere.org",
-            });
-            expect(ruleWrongServer).toBeFalsy();
-        });
-
-        it("should reject invites once we have added a matching rule in the target room (scope: room)", async () => {
-            const REASON = `Just a test ${Math.random()}`;
-            const BAD_ROOM_ID = "!bad:example.org";
-            const GOOD_ROOM_ID = "!good:example.org";
-            await client.ignoredInvites.addRule(PolicyScope.Room, BAD_ROOM_ID, REASON);
-
-            // We should reject this invite.
-            const ruleSenderMatch = await client.ignoredInvites.getRuleForInvite({
-                sender: "@foobar:example.org",
-                roomId: BAD_ROOM_ID,
-            });
-            expect(ruleSenderMatch).toBeTruthy();
-            expect(ruleSenderMatch!.getContent()).toMatchObject({
-                recommendation: "m.ban",
-                reason: REASON,
-            });
-
-            // We should let these invites go through.
-            const ruleWrongRoom = await client.ignoredInvites.getRuleForInvite({
-                sender: BAD_ROOM_ID,
-                roomId: GOOD_ROOM_ID,
-            });
-            expect(ruleWrongRoom).toBeFalsy();
-        });
-
-        it("should reject invites once we have added a matching rule in a non-target source room", async () => {
-            const NEW_SOURCE_ROOM_ID = "!another-source:example.org";
-
-            // Make sure that everything is initialized.
-            await client.ignoredInvites.getOrCreateSourceRooms();
-            await client.joinRoom(NEW_SOURCE_ROOM_ID);
-            await client.ignoredInvites.addSource(NEW_SOURCE_ROOM_ID);
-
-            // Add a rule in the new source room.
-            await client.sendStateEvent(NEW_SOURCE_ROOM_ID, EventType.PolicyRuleUser, {
-                entity: "*:example.org",
-                reason: "just a test",
-                recommendation: PolicyRecommendation.Ban,
-            });
-
-            // We should reject this invite.
-            const ruleMatch = await client.ignoredInvites.getRuleForInvite({
-                sender: "@foobar:example.org",
-                roomId: "!snafu:somewhere.org",
-            });
-            expect(ruleMatch).toBeTruthy();
-            expect(ruleMatch!.getContent()).toMatchObject({
-                recommendation: "m.ban",
-                reason: "just a test",
-            });
-
-            // We should let these invites go through.
-            const ruleWrongServer = await client.ignoredInvites.getRuleForInvite({
-                sender: "@foobar:somewhere.org",
-                roomId: "!snafu:somewhere.org",
-            });
-            expect(ruleWrongServer).toBeFalsy();
-
-            const ruleWrongServerRoom = await client.ignoredInvites.getRuleForInvite({
-                sender: "@foobar:somewhere.org",
-                roomId: "!snafu:example.org",
-            });
-            expect(ruleWrongServerRoom).toBeFalsy();
-        });
-
-        it("should not backtrack catastrophically on a malicious glob rule", async () => {
-            await client.ignoredInvites.addRule(PolicyScope.User, "@" + "a*".repeat(20) + "b", "just a test");
-
-            const rule = await client.ignoredInvites.getRuleForInvite({
-                sender: "@" + "a".repeat(48) + ":example.org",
-                roomId: "!snafu:somewhere.org",
-            });
-            expect(rule).toBeFalsy();
-        });
-
-        it("should not reject invites anymore once we have removed a rule", async () => {
-            await client.ignoredInvites.addRule(PolicyScope.User, "*:example.org", "just a test");
-
-            // We should reject this invite.
-            const ruleMatch = await client.ignoredInvites.getRuleForInvite({
-                sender: "@foobar:example.org",
-                roomId: "!snafu:somewhere.org",
-            });
-            expect(ruleMatch).toBeTruthy();
-            expect(ruleMatch!.getContent()).toMatchObject({
-                recommendation: "m.ban",
-                reason: "just a test",
-            });
-
-            // After removing the invite, we shouldn't reject it anymore.
-            await client.ignoredInvites.removeRule(ruleMatch as MatrixEvent);
-            const ruleMatch2 = await client.ignoredInvites.getRuleForInvite({
-                sender: "@foobar:example.org",
-                roomId: "!snafu:somewhere.org",
-            });
-            expect(ruleMatch2).toBeFalsy();
-        });
-
-        it("should add new rules in the target room, rather than any other source room", async () => {
-            const NEW_SOURCE_ROOM_ID = "!another-source:example.org";
-
-            // Make sure that everything is initialized.
-            await client.ignoredInvites.getOrCreateSourceRooms();
-            await client.joinRoom(NEW_SOURCE_ROOM_ID);
-            const newSourceRoom = client.getRoom(NEW_SOURCE_ROOM_ID) as WrappedRoom;
-
-            // Fetch the list of sources and check that we do not have the new room yet.
-            const policies = client.getAccountData(POLICIES_ACCOUNT_EVENT_TYPE.name)!.getContent();
-            expect(policies).toBeTruthy();
-            const ignoreInvites = policies[IGNORE_INVITES_ACCOUNT_EVENT_KEY.name];
-            expect(ignoreInvites).toBeTruthy();
-            expect(ignoreInvites.sources).toBeTruthy();
-            expect(ignoreInvites.sources).not.toContain(NEW_SOURCE_ROOM_ID);
-
-            // Add a source.
-            const added = await client.ignoredInvites.addSource(NEW_SOURCE_ROOM_ID);
-            expect(added).toBe(true);
-            const added2 = await client.ignoredInvites.addSource(NEW_SOURCE_ROOM_ID);
-            expect(added2).toBe(false);
-
-            // Fetch the list of sources and check that we have added the new room.
-            const policies2 = client.getAccountData(POLICIES_ACCOUNT_EVENT_TYPE.name)!.getContent();
-            expect(policies2).toBeTruthy();
-            const ignoreInvites2 = policies2[IGNORE_INVITES_ACCOUNT_EVENT_KEY.name];
-            expect(ignoreInvites2).toBeTruthy();
-            expect(ignoreInvites2.sources).toBeTruthy();
-            expect(ignoreInvites2.sources).toContain(NEW_SOURCE_ROOM_ID);
-
-            // Add a rule.
-            const eventId = await client.ignoredInvites.addRule(PolicyScope.User, "*:example.org", "just a test");
-
-            // Check where it shows up.
-            const targetRoomId = ignoreInvites2.target;
-            const targetRoom = client.getRoom(targetRoomId) as WrappedRoom;
-            expect(targetRoom._state.get(EventType.PolicyRuleUser)[eventId]).toBeTruthy();
-            expect(newSourceRoom._state.get(EventType.PolicyRuleUser)?.[eventId]).toBeFalsy();
-        });
-    });
-
-    describe("using E2EE in group calls", () => {
-        const opts = {
-            baseUrl: "https://my.home.server",
-            idBaseUrl: identityServerUrl,
-            accessToken: "my.access.token",
-            store: store,
-            scheduler: scheduler,
-            userId: userId,
-        };
-
-        it("enables E2EE by default", () => {
-            const client = new MatrixClient(opts);
-
-            expect(client.getUseE2eForGroupCall()).toBe(true);
-        });
-
-        it("enables E2EE when enabled explicitly", () => {
-            const client = new MatrixClient({
-                useE2eForGroupCall: true,
-                ...opts,
-            });
-
-            expect(client.getUseE2eForGroupCall()).toBe(true);
-        });
-
-        it("disables E2EE if disabled explicitly", () => {
-            const client = new MatrixClient({
-                useE2eForGroupCall: false,
-                ...opts,
-            });
-
-            expect(client.getUseE2eForGroupCall()).toBe(false);
         });
     });
 
@@ -4331,30 +3817,6 @@ describe("MatrixClient", function () {
         });
     });
 
-    describe("getAuthMetadata", () => {
-        beforeEach(() => {
-            makeClient();
-        });
-
-        it("should use stable prefix", async () => {
-            const metadata = makeDelegatedAuthMetadata();
-            client.getVersions = vi.fn().mockResolvedValue({
-                versions: ["v1.15"],
-            });
-            httpLookups = [
-                {
-                    method: "GET",
-                    path: `/auth_metadata`,
-                    data: metadata,
-                    prefix: "/_matrix/client/v1",
-                },
-            ];
-
-            await expect(client.getAuthMetadata()).resolves.toEqual(metadata);
-            expect(httpLookups.length).toEqual(0);
-        });
-    });
-
     describe("logout", () => {
         const baseUrl = "https://logout-test.example.org";
         const userId = "@alice:logout-test.example.org";
@@ -4370,23 +3832,14 @@ describe("MatrixClient", function () {
             expect(fetchMock.callHistory.called(`${baseUrl}/_matrix/client/v3/logout`)).toBe(true);
         });
 
-        it("should revoke tokens with the delegated auth server instead of calling /logout for an OAuth2-native session", async () => {
-            const authMetadata = makeDelegatedAuthMetadata("https://auth.logout-test.example.org/");
-            fetchMock.get(`${baseUrl}/_matrix/client/versions`, { versions: ["v1.15"] });
-            fetchMock.get(`${baseUrl}/_matrix/client/v1/auth_metadata`, authMetadata);
-            fetchMock.post(authMetadata.revocation_endpoint, 200);
+        it("should call /logout when the session has a refresh token (ixo fork: no OAuth2 token revocation)", async () => {
+            fetchMock.postOnce(`${baseUrl}/_matrix/client/v3/logout`, {});
 
-            const client = createClient({
-                baseUrl,
-                accessToken,
-                refreshToken,
-                userId,
-                oauthClientId: "test-client-id",
-            });
+            const client = createClient({ baseUrl, accessToken, refreshToken, userId });
             await expect(client.logout()).resolves.toEqual({});
 
-            expect(fetchMock.callHistory.called(`${baseUrl}/_matrix/client/v3/logout`)).toBe(false);
-            expect(fetchMock.callHistory.calls(authMetadata.revocation_endpoint)).toHaveLength(2);
+            expect(fetchMock.callHistory.called(`${baseUrl}/_matrix/client/v3/logout`)).toBe(true);
+            expect(client.getRefreshToken()).toBe(refreshToken);
         });
     });
 

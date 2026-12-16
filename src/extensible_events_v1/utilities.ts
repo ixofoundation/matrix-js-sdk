@@ -14,7 +14,10 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-import { type Optional } from "matrix-events-sdk";
+/**
+ * Represents an optional type: can either be T or a falsy value.
+ */
+export type Optional<T> = T | null | undefined;
 
 /**
  * Determines if the given optional was provided a value.

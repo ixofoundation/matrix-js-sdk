@@ -15,9 +15,14 @@ limitations under the License.
 */
 
 import { type IMinimalEvent } from "./sync-accumulator.ts";
-import { EventType } from "./@types/event.ts";
-import { isSupportedReceiptType, MapWithDefault, recursiveMapToObject } from "./utils.ts";
+import { type EventType } from "./@types/event.ts";
+import { isSupportedReceiptType, MapWithDefault, recursiveMapToObject } from "./utils/leaf.ts";
 import { type ReceiptContent, type ReceiptType } from "./@types/read_receipts.ts";
+
+// This file runs inside the IndexedDB store worker (through the sync accumulator), so it imports only leaf modules.
+// `EventType` is a large enum module; the one value needed here is spelled out, and the type keeps it equal to
+// `EventType.Receipt`.
+const RECEIPT_EVENT_TYPE: `${EventType.Receipt}` = "m.receipt";
 
 interface AccumulatedReceipt {
     data: IMinimalEvent;
@@ -97,7 +102,7 @@ export class ReceiptAccumulator {
      */
     public consumeEphemeralEvents(events: IMinimalEvent[] | undefined): void {
         events?.forEach((e) => {
-            if (e.type !== EventType.Receipt || !e.content) {
+            if (e.type !== RECEIPT_EVENT_TYPE || !e.content) {
                 // This means we'll drop unknown ephemeral events but that
                 // seems okay.
                 return;
@@ -161,7 +166,7 @@ export class ReceiptAccumulator {
      */
     public buildAccumulatedReceiptEvent(roomId: string): IMinimalEvent | null {
         const receiptEvent: IMinimalEvent = {
-            type: EventType.Receipt,
+            type: RECEIPT_EVENT_TYPE,
             room_id: roomId,
             content: {
                 // $event_id: { "m.read": { $user_id: $json } }

@@ -32,24 +32,8 @@ import {
     type PushDetails,
 } from "./models/event.ts";
 import { StubStore } from "./store/stub.ts";
-import {
-    type CallEvent,
-    type CallEventHandlerMap,
-    createNewMatrixCall,
-    type MatrixCall,
-    supportsMatrixCall,
-} from "./webrtc/call.ts";
+import { supportsMatrixCall } from "./webrtc/call.ts";
 import { Filter, type IFilterDefinition, type IRoomEventFilter } from "./filter.ts";
-import {
-    CallEventHandler,
-    type CallEventHandlerEvent,
-    type CallEventHandlerEventHandlerMap,
-} from "./webrtc/callEventHandler.ts";
-import {
-    GroupCallEventHandler,
-    type GroupCallEventHandlerEvent,
-    type GroupCallEventHandlerEventHandlerMap,
-} from "./webrtc/groupCallEventHandler.ts";
 import * as utils from "./utils.ts";
 import { deepCompare, noUnsafeEventProps, type QueryDict, replaceParam, safeSet, sleep } from "./utils.ts";
 import { Direction, EventTimeline } from "./models/event-timeline.ts";
@@ -74,7 +58,6 @@ import {
     MediaPrefix,
     Method,
     retryNetworkOperation,
-    type TokenRefreshCallback,
     type Upload,
     type UploadOpts,
     type UploadResponse,
@@ -140,13 +123,9 @@ import {
     PUSHER_ENABLED,
     RelationType,
     type RoomAccountDataEvents,
-    RoomCreateTypeField,
-    RoomType,
+    type RoomType,
     type StateEvents,
     type TimelineEvents,
-    UNSTABLE_MSC3088_ENABLED,
-    UNSTABLE_MSC3088_PURPOSE,
-    UNSTABLE_MSC3089_TREE_SUBTYPE,
     type WritableAccountDataEvents,
 } from "./@types/event.ts";
 import {
@@ -154,13 +133,12 @@ import {
     HistoryVisibility,
     type IdServerUnbindResult,
     type JoinRule,
-    Preset,
+    type Preset,
     type Terms,
     type Visibility,
 } from "./@types/partials.ts";
 import { type EventMapper, eventMapperFor, type MapperOpts } from "./event-mapper.ts";
 import { secureRandomString } from "./randomstring.ts";
-import { DEFAULT_TREE_POWER_LEVELS_TEMPLATE, MSC3089TreeSpace } from "./models/MSC3089TreeSpace.ts";
 import { type ISignatures } from "./@types/signed.ts";
 import { type IStore } from "./store/index.ts";
 import {
@@ -186,13 +164,6 @@ import {
 import { type IThreepid } from "./@types/threepids.ts";
 import { type CryptoStore } from "./crypto/store/base.ts";
 import {
-    GroupCall,
-    type GroupCallIntent,
-    type GroupCallType,
-    type IGroupCallDataChannelOptions,
-} from "./webrtc/groupCall.ts";
-import { MediaHandler } from "./webrtc/mediaHandler.ts";
-import {
     type ILoginFlowsResponse,
     type IRefreshTokenResponse,
     type LoginRequest,
@@ -202,8 +173,6 @@ import {
 } from "./@types/auth.ts";
 import { TypedEventEmitter } from "./models/typed-event-emitter.ts";
 import { MAIN_ROOM_TIMELINE, ReceiptType } from "./@types/read_receipts.ts";
-import { type MSC3575SlidingSyncRequest, type MSC3575SlidingSyncResponse, type SlidingSync } from "./sliding-sync.ts";
-import { SlidingSyncSdk } from "./sliding-sync-sdk.ts";
 import {
     determineFeatureSupport,
     FeatureSupport,
@@ -217,7 +186,6 @@ import { NamespacedValue, UnstableValue } from "./NamespacedValue.ts";
 import { ToDeviceMessageQueue } from "./ToDeviceMessageQueue.ts";
 import { StickyEventSendQueue } from "./StickyEventSendQueue.ts";
 import { type ToDeviceBatch, type ToDevicePayload } from "./models/ToDeviceMessage.ts";
-import { IgnoredInvites } from "./models/invites-ignorer.ts";
 import { type UIARequest } from "./@types/uia.ts";
 import { type LocalNotificationSettings } from "./@types/local_notifications.ts";
 import { buildFeatureSupportMap, Feature, ServerSupport } from "./feature.ts";
@@ -244,7 +212,6 @@ import { type RoomMessageEventContent, type StickerEventContent } from "./@types
 import { type ImageInfo } from "./@types/media.ts";
 import { type Capabilities, ServerCapabilities } from "./serverCapabilities.ts";
 import { sha256 } from "./digest.ts";
-import { type ValidatedAuthMetadata, OAuth2Error, isValidAuthMetadata } from "./oauth/index.ts";
 import { type EmptyObject, type XOR } from "./@types/common.ts";
 import {
     ClientStoppedError,
@@ -259,7 +226,6 @@ import {
     type Transport,
 } from "./matrixrtc/index.ts";
 import { type IRTCDeclineContent, RTC_NOTIFICATION_MAX_LIFETIME_MS } from "./matrixrtc/types.ts";
-import { RetentionPolicyService } from "./retentionPolicy.ts";
 import { fetchRoomSummary, type RoomSummary } from "./room-summary-api.ts";
 import { createRtcTransportsCachedValue } from "./rtcTransportsCachedValue.ts";
 import { createWellKnownCachedValue } from "./wellKnownCachedValue.ts";
@@ -272,6 +238,15 @@ export type ResetTimelineCallback = (roomId: string) => boolean;
 const SCROLLBACK_DELAY_MS = 3000;
 
 const TURN_CHECK_INTERVAL = 10 * 60 * 1000; // poll for turn credentials every 10 minutes
+
+/**
+ * The name under which {@link MatrixClient#getOrCreateFilter} remembers the definition of the filter
+ * stored under `filterName`. The SDK's filter names (`getFilterName`) end in a user ID, whose server name
+ * cannot contain `#`, or in an SDK suffix, so this never meets a real filter name.
+ */
+function filterDefinitionName(filterName: string): string {
+    return `${filterName}#definition`;
+}
 
 export interface IKeysUploadResponse {
     one_time_key_counts: {
@@ -335,25 +310,10 @@ export interface ICreateClientOpts {
     accessToken?: string;
 
     /**
-     * The current refresh token, or omit if the session has no refresh token in which case the tokens
-     * will not be refreshed.
+     * The current refresh token, if the session has one. ixo fork: OAuth2 token refresh was removed, so
+     * tokens are never refreshed; the value is only returned by {@link MatrixClient.getRefreshToken}.
      */
     refreshToken?: string;
-
-    /**
-     * Called when the access tokens are refreshed.
-     * The client must replace the tokens it had stored previously which will no
-     * longer be valid.
-     *
-     * Required if a {@link refreshToken} is provided.
-     */
-    onTokenRefresh?: TokenRefreshCallback;
-
-    /**
-     * If this is an OAuth2-native session (as per MSC2965/MSC3861), the OAuth client ID this
-     * application is registered with the delegated auth server under.
-     */
-    oauthClientId?: string;
 
     /**
      * Identity server provider to retrieve the user's access token when accessing
@@ -418,34 +378,25 @@ export interface ICreateClientOpts {
 
     /**
      * Whether relaying calls through a TURN server should be forced. Default false.
+     * @deprecated ixo fork: legacy WebRTC calls were removed, so this option has no effect. It is still accepted
+     * so that existing client options keep type-checking.
      */
     forceTURN?: boolean;
 
     /**
      * Up to this many ICE candidates will be gathered when an incoming call arrives.
-     * Gathering does not send data to the caller, but will communicate with the configured TURN
-     * server. Default 0.
+     * @deprecated ixo fork: legacy WebRTC calls were removed, so this option has no effect. It is still accepted
+     * so that existing client options keep type-checking.
      */
     iceCandidatePoolSize?: number;
 
     /**
-     * True to advertise support for call transfers to other parties on Matrix calls. Default false.
-     */
-    supportsCallTransfer?: boolean;
-
-    /**
      * Whether to allow a fallback ICE server should be used for negotiating a
-     * WebRTC connection if the homeserver doesn't provide any servers. Defaults to false.
+     * WebRTC connection if the homeserver doesn't provide any servers.
+     * @deprecated ixo fork: legacy WebRTC calls were removed, so this option has no effect. It is still accepted
+     * so that existing client options keep type-checking.
      */
     fallbackICEServerAllowed?: boolean;
-
-    /**
-     * If true, to-device signalling for group calls will be encrypted
-     * with Olm. Default: true.
-     */
-    useE2eForGroupCall?: boolean;
-
-    livekitServiceURL?: string;
 
     /**
      * Crypto callbacks provided by the application
@@ -464,34 +415,16 @@ export interface ICreateClientOpts {
     roomNameGenerator?: (roomId: string, state: RoomNameState) => string | null;
 
     /**
-     * If true, participant can join group call without video and audio this has to be allowed. By default, a local
-     * media stream is needed to establish a group call.
-     * Default: false.
-     */
-    isVoipWithNoMediaAllowed?: boolean;
-
-    /**
      * Disable VoIP support (prevents fetching TURN servers, etc.)
      * Default: false (VoIP enabled)
      */
     disableVoip?: boolean;
 
     /**
-     * If true, group calls will not establish media connectivity and only create the signaling events,
-     * so that livekit media can be used in the application layer (js-sdk contains no livekit code).
-     */
-    useLivekitForGroupCalls?: boolean;
-
-    /**
      * A logger to associate with this MatrixClient.
      * Defaults to the built-in global logger; see {@link DebugLogger} for an alternative.
      */
     logger?: Logger;
-
-    /**
-     * Locally remove events past the server global or per room retention setting.
-     */
-    unstableMSC1763Retention?: boolean;
 }
 
 export interface IMatrixClientCreateOpts extends ICreateClientOpts {
@@ -568,11 +501,6 @@ export interface IStartClientOpts {
      * a thread relation is encountered
      */
     threadSupport?: boolean;
-
-    /**
-     * @experimental
-     */
-    slidingSync?: SlidingSync;
 
     /**
      * Include user profiles in sync responses.
@@ -1115,7 +1043,6 @@ export enum ClientEvent {
      * The payload is the JSON object (see {@link IClientWellKnown}) returned by the server
      */
     ClientWellKnown = "WellKnown.client",
-    ReceivedVoipEvent = "received_voip_event",
     TurnServers = "turnServers",
     TurnServersError = "turnServers.error",
     UserProfileUpdate = "userProfileUpdate",
@@ -1167,12 +1094,6 @@ export type EmittedEvents =
     | MatrixEventEvents
     | RoomMemberEvents
     | UserEvents
-    | CallEvent // re-emitted by call.ts using Object.values
-    | CallEventHandlerEvent.Incoming
-    | GroupCallEventHandlerEvent.Incoming
-    | GroupCallEventHandlerEvent.Outgoing
-    | GroupCallEventHandlerEvent.Ended
-    | GroupCallEventHandlerEvent.Participants
     | HttpApiEvent.SessionLoggedOut
     | HttpApiEvent.NoConsent
     | BeaconEvent;
@@ -1187,7 +1108,6 @@ export type ClientEventHandlerMap = {
     [ClientEvent.DeleteRoom]: (roomId: string) => void;
     [ClientEvent.SyncUnexpectedError]: (error: Error) => void;
     [ClientEvent.ClientWellKnown]: (data: IClientWellKnown) => void;
-    [ClientEvent.ReceivedVoipEvent]: (event: MatrixEvent) => void;
     [ClientEvent.TurnServers]: (servers: ITurnServer[]) => void;
     [ClientEvent.TurnServersError]: (error: Error, fatal: boolean) => void;
     [ClientEvent.RtcTransportsUpdated]: (transports: Transport[]) => void;
@@ -1203,9 +1123,6 @@ export type ClientEventHandlerMap = {
     MatrixEventHandlerMap &
     RoomMemberEventHandlerMap &
     UserEventHandlerMap &
-    CallEventHandlerEventHandlerMap &
-    GroupCallEventHandlerEventHandlerMap &
-    CallEventHandlerMap &
     HttpApiEventHandlerMap &
     BeaconEventHandlerMap;
 
@@ -1295,17 +1212,9 @@ export class MatrixClient extends TypedEventEmitter<EmittedEvents, ClientEventHa
     public enableEncryptedStateEvents: boolean;
 
     public cryptoCallbacks: CryptoCallbacks; // XXX: Intended private, used in code.
-    public callEventHandler?: CallEventHandler; // XXX: Intended private, used in code.
-    public groupCallEventHandler?: GroupCallEventHandler;
-    public supportsCallTransfer = false; // XXX: Intended private, used in code.
-    public forceTURN = false; // XXX: Intended private, used in code.
-    public iceCandidatePoolSize = 0; // XXX: Intended private, used in code.
     public idBaseUrl?: string;
     public baseUrl: string;
-    public readonly isVoipWithNoMediaAllowed;
     public disableVoip: boolean;
-
-    public useLivekitForGroupCalls: boolean;
 
     // Note: these are all `protected` to let downstream consumers make mistakes if they want to.
     // We don't technically support this usage, but have reasons to do this.
@@ -1323,8 +1232,7 @@ export class MatrixClient extends TypedEventEmitter<EmittedEvents, ClientEventHa
      */
     private readonly legacyCryptoStore?: CryptoStore;
     protected verificationMethods?: string[];
-    protected fallbackICEServerAllowed = false;
-    protected syncApi?: SlidingSyncSdk | SyncApi;
+    protected syncApi?: SyncApi;
     public roomNameGenerator?: ICreateClientOpts["roomNameGenerator"];
     public pushRules?: IPushRules;
     protected syncLeftRoomsPromise?: Promise<Room[]>;
@@ -1348,7 +1256,6 @@ export class MatrixClient extends TypedEventEmitter<EmittedEvents, ClientEventHa
     protected turnServersExpiry = 0;
     protected checkTurnServersIntervalID?: ReturnType<typeof setInterval>;
     protected txnCtr = 0;
-    protected mediaHandler = new MediaHandler(this);
     protected sessionId: string;
 
     /** IDs of events which are currently being encrypted.
@@ -1358,20 +1265,13 @@ export class MatrixClient extends TypedEventEmitter<EmittedEvents, ClientEventHa
      */
     private eventsBeingEncrypted = new Set<string>();
 
-    private useE2eForGroupCall = true;
     private toDeviceMessageQueue: ToDeviceMessageQueue;
-    public livekitServiceURL?: string;
 
     private _secretStorage: ServerSideSecretStorageImpl;
-
-    // A manager for determining which invites should be ignored.
-    public readonly ignoredInvites: IgnoredInvites;
 
     public readonly matrixRTC: MatrixRTCSessionManager;
 
     private serverCapabilitiesService: ServerCapabilities;
-    public readonly retentionPolicyService: RetentionPolicyService;
-    public readonly _unstable_shouldApplyMessageRetention: boolean;
 
     public cachedRtcTransports: PollingCachedValue<Transport[]>;
     protected cachedWellKnown: PollingCachedValue<IClientWellKnown>;
@@ -1404,14 +1304,6 @@ export class MatrixClient extends TypedEventEmitter<EmittedEvents, ClientEventHa
             idBaseUrl: opts.idBaseUrl,
             accessToken: opts.accessToken,
             refreshToken: opts.refreshToken,
-            onTokenRefresh: opts.onTokenRefresh,
-            oauth2ClientConfig: opts.oauthClientId
-                ? {
-                      clientId: opts.oauthClientId,
-                      deviceId: this.deviceId ?? undefined,
-                  }
-                : undefined,
-            authMetadataCallback: this.getAuthMetadata.bind(this),
             prefix: ClientPrefix.V3,
             onlyData: true,
             extraParams: opts.queryParams,
@@ -1423,8 +1315,6 @@ export class MatrixClient extends TypedEventEmitter<EmittedEvents, ClientEventHa
         if (opts.pickleKey) {
             this.legacyPickleKey = opts.pickleKey;
         }
-
-        this.useLivekitForGroupCalls = Boolean(opts.useLivekitForGroupCalls);
 
         this.scheduler = opts.scheduler;
         if (this.scheduler) {
@@ -1445,14 +1335,10 @@ export class MatrixClient extends TypedEventEmitter<EmittedEvents, ClientEventHa
 
         this.disableVoip = opts.disableVoip ?? false;
 
+        // ixo fork: legacy calls were removed; "VoIP support" now only gates TURN server polling (used by
+        // apps that hand TURN servers to an embedded call, e.g. Element Call).
         if (!this.disableVoip && supportsMatrixCall()) {
-            this.callEventHandler = new CallEventHandler(this);
-            this.groupCallEventHandler = new GroupCallEventHandler(this);
             this.canSupportVoip = true;
-            // Start listening for calls after the initial sync is done
-            // We do not need to backfill the call event buffer
-            // with encrypted events that might never get decrypted
-            this.on(ClientEvent.Sync, this.startCallEventHandler);
         }
 
         // NB. We initialise MatrixRTC whether we have call support or not: this is just
@@ -1460,8 +1346,6 @@ export class MatrixClient extends TypedEventEmitter<EmittedEvents, ClientEventHa
         this.matrixRTC = new MatrixRTCSessionManager(this.logger, this);
 
         this.serverCapabilitiesService = new ServerCapabilities(this.logger, this.http);
-        this.retentionPolicyService = new RetentionPolicyService(this.logger, this.http);
-        this._unstable_shouldApplyMessageRetention = opts.unstableMSC1763Retention ?? false;
 
         this.on(ClientEvent.Sync, this.fixupRoomNotifications);
 
@@ -1471,16 +1355,6 @@ export class MatrixClient extends TypedEventEmitter<EmittedEvents, ClientEventHa
         this.verificationMethods = opts.verificationMethods;
         this.cryptoCallbacks = opts.cryptoCallbacks || {};
         this.enableEncryptedStateEvents = opts.enableEncryptedStateEvents ?? false;
-
-        this.forceTURN = opts.forceTURN || false;
-        this.iceCandidatePoolSize = opts.iceCandidatePoolSize === undefined ? 0 : opts.iceCandidatePoolSize;
-        this.supportsCallTransfer = opts.supportsCallTransfer || false;
-        this.fallbackICEServerAllowed = opts.fallbackICEServerAllowed || false;
-        this.isVoipWithNoMediaAllowed = opts.isVoipWithNoMediaAllowed || false;
-
-        if (opts.useE2eForGroupCall !== undefined) this.useE2eForGroupCall = opts.useE2eForGroupCall;
-
-        this.livekitServiceURL = opts.livekitServiceURL;
 
         this.roomNameGenerator = opts.roomNameGenerator;
 
@@ -1494,7 +1368,6 @@ export class MatrixClient extends TypedEventEmitter<EmittedEvents, ClientEventHa
             fixNotificationCountOnDecryption(this, event);
         });
 
-        this.ignoredInvites = new IgnoredInvites(this);
         this._secretStorage = new ServerSideSecretStorageImpl(this, opts.cryptoCallbacks ?? {});
 
         // having lots of event listeners is not unusual. 0 means "unlimited".
@@ -1550,6 +1423,44 @@ export class MatrixClient extends TypedEventEmitter<EmittedEvents, ClientEventHa
             this.syncApi.stop();
         }
 
+        // Ask the server what it supports (`/versions`, then thread support). This used to be awaited
+        // before the sync loop was created, which held back every other start-up request by one round
+        // trip. It now runs beside them: SyncApi sends its requests at once, but waits for this before
+        // it builds a default filter and before it processes any sync data (cached or live), so
+        // processing sees the same feature flags as before and no sync state is reported before
+        // startClient has resolved. startClient still resolves only once this has finished.
+        const serverSupportReady = this.probeServerSupportOnStart();
+
+        this.clientOpts = opts ?? {};
+        this.syncApi = new SyncApi(this, this.clientOpts, {
+            ...this.buildSyncApiOptions(),
+            // Read when sync data is processed: see SyncApiOptions.getCryptoCallbacks.
+            getCryptoCallbacks: (): CryptoBackend | undefined => this.cryptoBackend,
+            serverSupportReady,
+        });
+
+        this.syncApi.sync().catch((e) => this.logger.info("Sync startup aborted with an error:", e));
+
+        // Only poll the client well-known when a poll period was configured: leaving
+        // `clientWellKnownPollPeriod` undefined disables the lookups entirely.
+        if (this.clientOpts.clientWellKnownPollPeriod !== undefined) {
+            this.cachedWellKnown.start(1000 * this.clientOpts.clientWellKnownPollPeriod);
+        }
+
+        this.toDeviceMessageQueue.start();
+        this.serverCapabilitiesService.start();
+
+        this.cachedRtcTransports.start();
+
+        // As before, `startClient` resolves once the server's features are known (`canSupport`, `Thread`).
+        await serverSupportReady;
+    }
+
+    /**
+     * Fetch the server's `/versions` and apply its thread support, for {@link MatrixClient#startClient}.
+     * Never rejects: on failure it logs and leaves the defaults, as `startClient` always did.
+     */
+    private async probeServerSupportOnStart(): Promise<void> {
         try {
             await this.getVersions();
 
@@ -1565,34 +1476,6 @@ export class MatrixClient extends TypedEventEmitter<EmittedEvents, ClientEventHa
                 e,
             );
         }
-
-        this.clientOpts = opts ?? {};
-        if (this.clientOpts.slidingSync) {
-            this.syncApi = new SlidingSyncSdk(
-                this.clientOpts.slidingSync,
-                this,
-                this.clientOpts,
-                this.buildSyncApiOptions(),
-            );
-        } else {
-            this.syncApi = new SyncApi(this, this.clientOpts, this.buildSyncApiOptions());
-        }
-
-        this.syncApi.sync().catch((e) => this.logger.info("Sync startup aborted with an error:", e));
-
-        // Only poll the client well-known when a poll period was configured: leaving
-        // `clientWellKnownPollPeriod` undefined disables the lookups entirely.
-        if (this.clientOpts.clientWellKnownPollPeriod !== undefined) {
-            this.cachedWellKnown.start(1000 * this.clientOpts.clientWellKnownPollPeriod);
-        }
-
-        this.toDeviceMessageQueue.start();
-        this.serverCapabilitiesService.start();
-        if (this._unstable_shouldApplyMessageRetention) {
-            this.retentionPolicyService?.start();
-        }
-
-        this.cachedRtcTransports.start();
     }
 
     /**
@@ -1631,11 +1514,6 @@ export class MatrixClient extends TypedEventEmitter<EmittedEvents, ClientEventHa
 
         this.peekSync?.stopPeeking();
 
-        this.callEventHandler?.stop();
-        this.groupCallEventHandler?.stop();
-        this.callEventHandler = undefined;
-        this.groupCallEventHandler = undefined;
-
         globalThis.clearInterval(this.checkTurnServersIntervalID);
         this.checkTurnServersIntervalID = undefined;
 
@@ -1644,7 +1522,6 @@ export class MatrixClient extends TypedEventEmitter<EmittedEvents, ClientEventHa
         this.matrixRTC.stop();
 
         this.serverCapabilitiesService.stop();
-        this.retentionPolicyService?.stop();
 
         this.cachedRtcTransports.stop();
         this.cachedWellKnown.stop();
@@ -1778,125 +1655,6 @@ export class MatrixClient extends TypedEventEmitter<EmittedEvents, ClientEventHa
      */
     public supportsVoip(): boolean {
         return !this.disableVoip && this.canSupportVoip;
-    }
-
-    /**
-     * @returns
-     */
-    public getMediaHandler(): MediaHandler {
-        return this.mediaHandler;
-    }
-
-    /**
-     * Set whether VoIP calls are forced to use only TURN
-     * candidates. This is the same as the forceTURN option
-     * when creating the client.
-     * @param force - True to force use of TURN servers
-     */
-    public setForceTURN(force: boolean): void {
-        this.forceTURN = force;
-    }
-
-    /**
-     * Set whether to advertise transfer support to other parties on Matrix calls.
-     * @param support - True to advertise the 'm.call.transferee' capability
-     */
-    public setSupportsCallTransfer(support: boolean): void {
-        this.supportsCallTransfer = support;
-    }
-
-    /**
-     * Returns true if to-device signalling for group calls will be encrypted with Olm.
-     * If false, it will be sent unencrypted.
-     * @returns boolean Whether group call signalling will be encrypted
-     */
-    public getUseE2eForGroupCall(): boolean {
-        return this.useE2eForGroupCall;
-    }
-
-    /**
-     * Creates a new call.
-     * The place*Call methods on the returned call can be used to actually place a call
-     *
-     * @param roomId - The room the call is to be placed in.
-     * @returns the call or null if the browser doesn't support calling.
-     */
-    public createCall(roomId: string): MatrixCall | null {
-        return createNewMatrixCall(this, roomId);
-    }
-
-    /**
-     * Creates a new group call and sends the associated state event
-     * to alert other members that the room now has a group call.
-     *
-     * @param roomId - The room the call is to be placed in.
-     */
-    public async createGroupCall(
-        roomId: string,
-        type: GroupCallType,
-        isPtt: boolean,
-        intent: GroupCallIntent,
-        dataChannelsEnabled?: boolean,
-        dataChannelOptions?: IGroupCallDataChannelOptions,
-    ): Promise<GroupCall> {
-        if (this.getGroupCallForRoom(roomId)) {
-            throw new Error(`${roomId} already has an existing group call`);
-        }
-
-        const room = this.getRoom(roomId);
-
-        if (!room) {
-            throw new Error(`Cannot find room ${roomId}`);
-        }
-
-        // Because without Media section a WebRTC connection is not possible, so need a RTCDataChannel to set up a
-        // no media WebRTC connection anyway.
-        return new GroupCall(
-            this,
-            room,
-            type,
-            isPtt,
-            intent,
-            undefined,
-            dataChannelsEnabled || this.isVoipWithNoMediaAllowed,
-            dataChannelOptions,
-            this.isVoipWithNoMediaAllowed,
-            this.useLivekitForGroupCalls,
-            this.livekitServiceURL,
-        ).create();
-    }
-
-    public getLivekitServiceURL(): string | undefined {
-        return this.livekitServiceURL;
-    }
-
-    // This shouldn't need to exist, but the widget API has startup ordering problems that
-    // mean it doesn't know the livekit URL fast enough: remove this once this is fixed.
-    public setLivekitServiceURL(newURL: string): void {
-        this.livekitServiceURL = newURL;
-    }
-
-    /**
-     * Wait until an initial state for the given room has been processed by the
-     * client and the client is aware of any ongoing group calls. Awaiting on
-     * the promise returned by this method before calling getGroupCallForRoom()
-     * avoids races where getGroupCallForRoom is called before the state for that
-     * room has been processed. It does not, however, fix other races, eg. two
-     * clients both creating a group call at the same time.
-     * @param roomId - The room ID to wait for
-     * @returns A promise that resolves once existing group calls in the room
-     *          have been processed.
-     */
-    public waitUntilRoomReadyForGroupCalls(roomId: string): Promise<void> {
-        return this.groupCallEventHandler!.waitUntilRoomReadyForGroupCalls(roomId);
-    }
-
-    /**
-     * Get an existing group call for the provided room.
-     * @returns The group call or null if it doesn't already exist.
-     */
-    public getGroupCallForRoom(roomId: string): GroupCall | null {
-        return this.groupCallEventHandler!.groupCalls.get(roomId) || null;
     }
 
     /**
@@ -6116,8 +5874,35 @@ export class MatrixClient extends TypedEventEmitter<EmittedEvents, ClientEventHa
     public async getOrCreateFilter(filterName: string, filter: Filter): Promise<string> {
         const filterId = this.store.getFilterIdByName(filterName);
         let existingId: string | undefined;
+        // Taken now: the definition sent to the server and remembered below is the one we were given,
+        // whatever happens to `filter` while the request is in flight.
+        const definitionJson = JSON.stringify(filter.getDefinition());
+        const definitionName = filterDefinitionName(filterName);
 
         if (filterId) {
+            // Filters cannot be changed on the server, so when we remember that `filterId` was made from
+            // (or checked against) the definition we have now, there is nothing to ask the server.
+            // The record names the id and the device it was written for. Another id under the same
+            // name (written by a build of the SDK that keeps no record, which leaves ours behind), or
+            // another device (a new sign-in, possibly on a server that was set up again and gives
+            // out the same ids for other filters), and the server is asked as before.
+            const record = this.store.getFilterIdByName(definitionName);
+            if (record !== null && this.deviceId) {
+                let known: { id?: unknown; device?: unknown; definition?: unknown } | undefined;
+                try {
+                    known = JSON.parse(record);
+                } catch {
+                    known = undefined;
+                }
+                if (
+                    known?.id === filterId &&
+                    known.device === this.deviceId &&
+                    utils.deepCompare(known.definition, filter.getDefinition())
+                ) {
+                    return filterId;
+                }
+            }
+
             // check that the existing filter matches our expectations
             try {
                 const existingFilter = await this.getFilter(this.credentials.userId!, filterId, true);
@@ -6146,18 +5931,37 @@ export class MatrixClient extends TypedEventEmitter<EmittedEvents, ClientEventHa
             // if the filter doesn't exist anymore on the server, remove from store
             if (!existingId) {
                 this.store.setFilterIdByName(filterName, undefined);
+                this.store.setFilterIdByName(definitionName, undefined);
             }
         }
 
         if (existingId) {
+            this.rememberFilterDefinition(definitionName, existingId, definitionJson);
             return existingId;
         }
 
         // create a new filter
-        const createdFilter = await this.createFilter(filter.getDefinition());
+        const createdFilter = await this.createFilter(JSON.parse(definitionJson));
 
+        // The old definition goes first, so a definition can never sit next to an id it does not belong to.
+        this.store.setFilterIdByName(definitionName, undefined);
         this.store.setFilterIdByName(filterName, createdFilter.filterId);
+        this.rememberFilterDefinition(definitionName, createdFilter.filterId!, definitionJson);
         return createdFilter.filterId!;
+    }
+
+    /**
+     * Remember which definition `filterId` has on the server, and for which device that was learnt
+     * (see {@link MatrixClient#getOrCreateFilter}), through the store's filter-name mapping. Cleared
+     * first, so a failed write leaves no stale record. Without a device id nothing is remembered.
+     */
+    private rememberFilterDefinition(definitionName: string, filterId: string, definitionJson: string): void {
+        this.store.setFilterIdByName(definitionName, undefined);
+        if (!this.deviceId) return;
+        this.store.setFilterIdByName(
+            definitionName,
+            JSON.stringify({ id: filterId, device: this.deviceId, definition: JSON.parse(definitionJson) }),
+        );
     }
 
     /**
@@ -6174,17 +5978,6 @@ export class MatrixClient extends TypedEventEmitter<EmittedEvents, ClientEventHa
 
         return this.http.authedRequest(Method.Post, path, undefined, {});
     }
-
-    private startCallEventHandler = (): void => {
-        if (this.isInitialSyncComplete()) {
-            if (supportsMatrixCall()) {
-                this.callEventHandler!.start();
-                void this.groupCallEventHandler!.start();
-            }
-
-            this.off(ClientEvent.Sync, this.startCallEventHandler);
-        }
-    };
 
     private startMatrixRTC = (): void => {
         if (this.isInitialSyncComplete()) {
@@ -6295,27 +6088,6 @@ export class MatrixClient extends TypedEventEmitter<EmittedEvents, ClientEventHa
         }
 
         return credentialsGood;
-    }
-
-    /**
-     * Set whether to allow a fallback ICE server should be used for negotiating a
-     * WebRTC connection if the homeserver doesn't provide any servers. Defaults to
-     * false.
-     *
-     */
-    public setFallbackICEServerAllowed(allow: boolean): void {
-        this.fallbackICEServerAllowed = allow;
-    }
-
-    /**
-     * Get whether to allow a fallback ICE server should be used for negotiating a
-     * WebRTC connection if the homeserver doesn't provide any servers. Defaults to
-     * false.
-     *
-     * @returns
-     */
-    public isFallbackICEServerAllowed(): boolean {
-        return this.fallbackICEServerAllowed;
     }
 
     /**
@@ -7201,10 +6973,6 @@ export class MatrixClient extends TypedEventEmitter<EmittedEvents, ClientEventHa
      * it is up to the caller to either reset or destroy the MatrixClient after
      * this method succeeds.
      *
-     * For an OAuth2-native session (ie. one created with `oauth2ClientConfig`), this revokes the access
-     * and refresh tokens directly with the delegated auth server instead of calling the `/logout` API,
-     * since the homeserver does not own the tokens in that case.
-     *
      * @param stopClient - whether to stop the client before logging out to prevent invalid token errors.
      * @returns Promise which resolves: On success, the empty object `{}`
      */
@@ -7212,11 +6980,6 @@ export class MatrixClient extends TypedEventEmitter<EmittedEvents, ClientEventHa
         if (stopClient) {
             this.stopClient();
             this.http.abort();
-        }
-
-        if (this.http.opts.oauth2ClientConfig) {
-            await this.http.revokeOAuthTokens();
-            return {};
         }
 
         return this.http.authedRequest(Method.Post, "/logout");
@@ -9102,106 +8865,6 @@ export class MatrixClient extends TypedEventEmitter<EmittedEvents, ClientEventHa
     }
 
     /**
-     * Creates a new file tree space with the given name. The client will pick
-     * defaults for how it expects to be able to support the remaining API offered
-     * by the returned class.
-     *
-     * Note that this is UNSTABLE and may have breaking changes without notice.
-     * @param name - The name of the tree space.
-     * @returns Promise which resolves to the created space.
-     */
-    public async unstableCreateFileTree(name: string): Promise<MSC3089TreeSpace> {
-        const { room_id: roomId } = await this.createRoom({
-            name: name,
-            preset: Preset.PrivateChat,
-            power_level_content_override: {
-                ...DEFAULT_TREE_POWER_LEVELS_TEMPLATE,
-                users: {
-                    [this.getUserId()!]: 100,
-                },
-            },
-            creation_content: {
-                [RoomCreateTypeField]: RoomType.Space,
-            },
-            initial_state: [
-                {
-                    type: UNSTABLE_MSC3088_PURPOSE.name,
-                    state_key: UNSTABLE_MSC3089_TREE_SUBTYPE.name,
-                    content: {
-                        [UNSTABLE_MSC3088_ENABLED.name]: true,
-                    },
-                },
-                {
-                    type: EventType.RoomEncryption,
-                    state_key: "",
-                    content: {
-                        algorithm: "m.megolm.v1.aes-sha2",
-                    },
-                },
-            ],
-        });
-        return new MSC3089TreeSpace(this, roomId);
-    }
-
-    /**
-     * Gets a reference to a tree space, if the room ID given is a tree space. If the room
-     * does not appear to be a tree space then null is returned.
-     *
-     * Note that this is UNSTABLE and may have breaking changes without notice.
-     * @param roomId - The room ID to get a tree space reference for.
-     * @returns The tree space, or null if not a tree space.
-     */
-    public unstableGetFileTreeSpace(roomId: string): MSC3089TreeSpace | null {
-        const room = this.getRoom(roomId);
-        if (room?.getMyMembership() !== KnownMembership.Join) return null;
-
-        const createEvent = room.currentState.getStateEvents(EventType.RoomCreate, "");
-        const purposeEvent = room.currentState.getStateEvents(
-            UNSTABLE_MSC3088_PURPOSE.name,
-            UNSTABLE_MSC3089_TREE_SUBTYPE.name,
-        );
-
-        if (!createEvent) throw new Error("Expected single room create event");
-
-        if (!purposeEvent?.getContent()?.[UNSTABLE_MSC3088_ENABLED.name]) return null;
-        if (createEvent.getContent()?.[RoomCreateTypeField] !== RoomType.Space) return null;
-
-        return new MSC3089TreeSpace(this, roomId);
-    }
-
-    /**
-     * Perform a single MSC3575 sliding sync request.
-     * @param req - The request to make.
-     * @param proxyBaseUrl - The base URL for the sliding sync proxy.
-     * @param abortSignal - Optional signal to abort request mid-flight.
-     * @returns The sliding sync response, or a standard error.
-     * @throws on non 2xx status codes with an object with a field "httpStatus":number.
-     */
-    public slidingSync(
-        req: MSC3575SlidingSyncRequest,
-        proxyBaseUrl?: string,
-        abortSignal?: AbortSignal,
-    ): Promise<MSC3575SlidingSyncResponse> {
-        const qps: QueryDict = {};
-        if (req.pos) {
-            qps.pos = req.pos;
-            delete req.pos;
-        }
-        if (req.timeout) {
-            qps.timeout = req.timeout;
-            delete req.timeout;
-        }
-        const clientTimeout = req.clientTimeout;
-        delete req.clientTimeout;
-        return this.http.authedRequest<MSC3575SlidingSyncResponse>(Method.Post, "/sync", qps, req, {
-            prefix: "/_matrix/client/unstable/org.matrix.simplified_msc3575",
-            baseUrl: proxyBaseUrl,
-            localTimeoutMs: clientTimeout,
-            abortSignal,
-        });
-    }
-
-    /**
      * A helper to determine thread support
      * @returns a boolean to determine if threads are enabled
      */
@@ -9326,27 +8989,6 @@ export class MatrixClient extends TypedEventEmitter<EmittedEvents, ClientEventHa
 
             throw err;
         }
-    }
-
-    /**
-     * Discover and validate the auth metadata for the OAuth 2.0 API.
-     *
-     * When successful, validated metadata is returned.
-     *
-     * @returns validated authentication metadata
-     * @throws when delegated auth config is invalid or unreachable
-     */
-    public async getAuthMetadata(): Promise<ValidatedAuthMetadata> {
-        const authMetadata = await this.http.request(Method.Get, "/auth_metadata", undefined, undefined, {
-            prefix: ClientPrefix.V1,
-        });
-
-        if (isValidAuthMetadata(authMetadata)) {
-            return authMetadata;
-        }
-
-        logger.error("Issuer configuration not valid");
-        throw new Error(OAuth2Error.OpSupport);
     }
 
     /** @deprecated Present only to assist fully dropping support for {@link SendDelayedEventRequestOpts} */

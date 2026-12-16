@@ -27,7 +27,6 @@ import { ReEmitter } from "../../../src/ReEmitter";
 import { Feature, ServerSupport } from "../../../src/feature";
 import { eventMapperFor } from "../../../src/event-mapper";
 import { sleep } from "../../../src/utils.ts";
-import { TimelineWindow } from "../../../src/timeline-window";
 
 describe("Thread", () => {
     describe("constructor", () => {
@@ -1286,16 +1285,19 @@ function createThreadMessage(threadId: string, user: string, room: string, msg: 
 /**
  * Create a window on the live end of a thread that moves forward one event for
  * each live event, as element-web's TimelinePanel does while scrolled to the bottom.
+ *
+ * ixo fork: the SDK's TimelineWindow was removed, so this is a minimal window of the same kind: it covers the
+ * events of the live timeline up to an end index that grows by one for every live `RoomEvent.Timeline`.
  */
-async function followLiveTimeline(client: MatrixClient, thread: Thread): Promise<TimelineWindow> {
-    const timelineWindow = new TimelineWindow(client, thread.timelineSet);
-    await timelineWindow.load();
+async function followLiveTimeline(client: MatrixClient, thread: Thread): Promise<{ getEvents(): MatrixEvent[] }> {
+    const timeline = thread.timelineSet.getLiveTimeline();
+    let end = timeline.getEvents().length;
     thread.timelineSet.on(RoomEvent.Timeline, (_event, _room, toStartOfTimeline, _removed, data) => {
         if (!toStartOfTimeline && data.liveEvent) {
-            void timelineWindow.paginate(Direction.Forward, 1, false);
+            end++;
         }
     });
-    return timelineWindow;
+    return { getEvents: () => timeline.getEvents().slice(0, end) };
 }
 
 /**

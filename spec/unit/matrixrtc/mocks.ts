@@ -15,29 +15,21 @@ limitations under the License.
 */
 
 import { EventEmitter } from "node:stream";
-import { type Mocked, type MockedObject } from "vitest";
+import { type Mocked } from "vitest";
 
-import { EventType, MatrixError, type Room, RoomEvent, type MatrixClient, MatrixEvent } from "../../../src";
-import { CallMembership } from "../../../src/matrixrtc";
+import { EventType, type Room, RoomEvent, type MatrixEvent } from "../../../src";
 import { secureRandomString } from "../../../src/randomstring";
 import {
     type RtcLeftMembershipData,
     type RtcMembershipData,
     type SessionMembershipData,
 } from "../../../src/matrixrtc/membershipData";
-import { type CallMembershipIdentityParts } from "../../../src/matrixrtc/EncryptionManager";
 import { type EmptyObject } from "../../../src/@types/common";
 import { type RtcSlotEventContent, type SlotDescription } from "../../../src/matrixrtc/types";
 import { computeSlotId } from "../../../src/matrixrtc/utils";
 
 export type MembershipData = (SessionMembershipData | RtcMembershipData | RtcLeftMembershipData | {}) & {
     user_id: string;
-};
-
-export const owmMemberIdentity: CallMembershipIdentityParts = {
-    deviceId: "AAAAAAA",
-    memberId: "@alice:example.org:AAAAAAA",
-    userId: "@alice:example.org",
 };
 
 export const sessionMembershipTemplate: SessionMembershipData & { user_id: string } = {
@@ -82,51 +74,6 @@ export const rtcMembershipTemplate: RtcMembershipData & { user_id: string } = {
     },
     msc4354_sticky_key: "m.call#",
 };
-
-export type MockClient = MockedObject<
-    Pick<
-        MatrixClient,
-        | "getUserId"
-        | "getDeviceId"
-        | "fetchCapabilities"
-        | "getCachedCapabilities"
-        | "sendEvent"
-        | "sendStateEvent"
-        | "_unstable_sendDelayedStateEvent"
-        | "_unstable_updateDelayedEvent"
-        | "_unstable_cancelScheduledDelayedEvent"
-        | "_unstable_restartScheduledDelayedEvent"
-        | "_unstable_sendScheduledDelayedEvent"
-        | "_unstable_sendStickyEvent"
-        | "_unstable_sendStickyDelayedEvent"
-        | "cancelPendingEvent"
-    >
->;
-
-/**
- * Mocks a object that has all required methods for a MatrixRTC session client.
- */
-export function makeMockClient(userId: string, deviceId: string): MockClient {
-    return {
-        getDeviceId: vi.fn(() => deviceId),
-        getUserId: vi.fn(() => userId),
-        // By default the capabilities are not reachable, as it is the case in widget mode.
-        fetchCapabilities: vi
-            .fn()
-            .mockRejectedValue(new MatrixError({ errcode: "M_MISSING_TOKEN", error: "Missing access token" }, 401)),
-        getCachedCapabilities: vi.fn(() => undefined),
-        sendEvent: vi.fn(),
-        sendStateEvent: vi.fn(),
-        cancelPendingEvent: vi.fn(),
-        _unstable_updateDelayedEvent: vi.fn(),
-        _unstable_cancelScheduledDelayedEvent: vi.fn(),
-        _unstable_restartScheduledDelayedEvent: vi.fn(),
-        _unstable_sendScheduledDelayedEvent: vi.fn(),
-        _unstable_sendDelayedStateEvent: vi.fn(),
-        _unstable_sendStickyEvent: vi.fn(),
-        _unstable_sendStickyDelayedEvent: vi.fn(),
-    } as MockClient;
-}
 
 export function makeMockRoom(
     membershipData: MembershipData[],
@@ -232,24 +179,6 @@ export function makeMockEvent(
     } as unknown as MatrixEvent;
 }
 
-export function makeMatrixEvent(
-    type: string,
-    sender: string,
-    roomId: string | undefined,
-    content: any,
-    timestamp?: number,
-    stateKey?: string,
-): MatrixEvent {
-    return new MatrixEvent({
-        type,
-        sender,
-        room_id: roomId,
-        content,
-        state_key: stateKey,
-        origin_server_ts: timestamp,
-    });
-}
-
 export function mockRTCEvent(
     { user_id: sender, ...membershipData }: MembershipData,
     roomId: string,
@@ -267,15 +196,4 @@ export function mockRTCEvent(
         ),
         unstableStickyExpiresAt: stickyDuration,
     } as unknown as MatrixEvent;
-}
-
-export function mockCallMembership(
-    membershipData: MembershipData,
-    roomId: string,
-    backendIdentities = ["xx"],
-): CallMembership {
-    const ev = mockRTCEvent(membershipData, roomId);
-    vi.mocked(ev.getContent).mockReturnValue(membershipData);
-    const data = CallMembership.membershipDataFromMatrixEvent(ev);
-    return new CallMembership(ev, data, backendIdentities, "(deprecated)");
 }

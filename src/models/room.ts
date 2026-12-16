@@ -14,8 +14,6 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-import { M_POLL_START } from "matrix-events-sdk";
-
 import {
     DuplicateStrategy,
     EventTimelineSet,
@@ -35,7 +33,7 @@ import {
 } from "./event.ts";
 import { EventStatus } from "./event-status.ts";
 import { RoomMember } from "./room-member.ts";
-import { type Hero, type IRoomSummary, RoomSummary } from "./room-summary.ts";
+import { type Hero, type IRoomSummary, type MSC4186Hero, RoomSummary } from "./room-summary.ts";
 import { logger } from "../logger.ts";
 import { TypedReEmitter } from "../ReEmitter.ts";
 import {
@@ -76,9 +74,8 @@ import { RoomReceipts } from "./room-receipts.ts";
 import { compareEventOrdering } from "./compare-event-ordering.ts";
 import { KnownMembership, type Membership } from "../@types/membership.ts";
 import { type Capabilities, type IRoomVersionsCapability, RoomVersionStability } from "../serverCapabilities.ts";
-import { type MSC4186Hero } from "../sliding-sync.ts";
 import { RoomStickyEventsStore, RoomStickyEventsEvent, type RoomStickyEventsMap } from "./room-sticky-events.ts";
-import { RoomRetentionPolicy } from "./room-retention.ts";
+import { M_POLL_START } from "../@types/polls.ts";
 
 // These constants are used as sane defaults when the homeserver doesn't support
 // the m.room_versions capability. In practice, KNOWN_SAFE_ROOM_VERSION should be
@@ -455,8 +452,6 @@ export class Room extends ReadReceipt<RoomEmittedEvents, RoomEventHandlerMap> {
      */
     private stickyEvents = new RoomStickyEventsStore();
 
-    private readonly retention?: RoomRetentionPolicy;
-
     /**
      * Construct a new Room.
      *
@@ -533,18 +528,16 @@ export class Room extends ReadReceipt<RoomEmittedEvents, RoomEventHandlerMap> {
         } else {
             this.membersPromise = undefined;
         }
-        if (this.client?._unstable_shouldApplyMessageRetention) {
-            this.retention = new RoomRetentionPolicy(this, client.retentionPolicyService, client.store);
-        }
     }
 
     /**
      * Stop any background work owned by this room. Call this when the room is being
      * discarded; the room should not be used afterwards.
+     *
+     * ixo fork: message retention (MSC1763), the only background work a room owned, was removed, so this
+     * does nothing. It is kept so callers keep working.
      */
-    public dispose(): void {
-        this.retention?.dispose();
-    }
+    public dispose(): void {}
 
     private threadTimelineSetsPromise: Promise<[EventTimelineSet, EventTimelineSet]> | null = null;
     public async createThreadsTimelineSets(): Promise<[EventTimelineSet, EventTimelineSet] | null> {
@@ -1878,8 +1871,6 @@ export class Room extends ReadReceipt<RoomEmittedEvents, RoomEventHandlerMap> {
         timeline: EventTimeline,
         paginationToken?: string,
     ): void {
-        // ALWAYS filter out any events that are past retention
-        events = events.filter((e) => this.retention?.shouldEventBeRetained(e) ?? true);
         timeline.getTimelineSet().addEventsToTimeline(events, toStartOfTimeline, addToState, timeline, paginationToken);
     }
 
@@ -2488,8 +2479,6 @@ export class Room extends ReadReceipt<RoomEmittedEvents, RoomEventHandlerMap> {
      * Adds events to a thread's timeline. Will fire "Thread.update"
      */
     public processThreadedEvents(events: MatrixEvent[], toStartOfTimeline: boolean): void {
-        // ALWAYS filter out any events that are past retention
-        events = events.filter((e) => this.retention?.shouldEventBeRetained(e) ?? true);
         events.forEach(this.tryApplyRedaction);
 
         const eventsByThread: { [threadId: string]: MatrixEvent[] } = {};
@@ -3106,8 +3095,9 @@ export class Room extends ReadReceipt<RoomEmittedEvents, RoomEventHandlerMap> {
             throw new Error("duplicateStrategy MUST be either 'replace' or 'ignore'");
         }
 
-        // ALWAYS filter out any events that are past retention
-        events = events.filter((e) => this.retention?.shouldEventBeRetained(e) ?? true);
+        // ixo fork: this used to be a filter for message retention (removed). Keep working on a copy, as
+        // before: the loop below awaits, and the caller's array must not change under it.
+        events = [...events];
 
         // sanity check that the live timeline is still live
         this.assertTimelineSetsAreLive();
@@ -3501,9 +3491,6 @@ export class Room extends ReadReceipt<RoomEmittedEvents, RoomEventHandlerMap> {
      * @internal
      */
     public _unstable_addStickyEvents(events: MatrixEvent[]): ReturnType<RoomStickyEventsStore["addStickyEvents"]> {
-        // ALWAYS filter out any events that are past retention
-        events = events.filter((e) => this.retention?.shouldEventBeRetained(e) ?? true);
-
         // Sticky events must be decrypted before they can be filed under their type and sticky key.
         // Timeline events are mapped without decryption, so kick it off here.
         for (const event of events) {

@@ -10,16 +10,12 @@ export default {
         "src/browser-index.ts",
         "src/indexeddb-worker.ts",
         "src/crypto-api/index.ts",
-        "src/rendezvous/index.ts",
         "src/testing.ts",
         "src/matrix.ts",
         "src/utils.ts", // not really an entrypoint but we have deprecated `defer` there
         "scripts/**",
         // XXX: these should be re-exported by one of the supported exports
         "src/matrixrtc/index.ts",
-        "src/sliding-sync.ts",
-        "src/webrtc/groupCall.ts",
-        "src/webrtc/stats/media/mediaTrackStats.ts",
     ],
     project: ["**/*.{js,ts}"],
     ignore: ["examples/**"],
@@ -34,6 +30,10 @@ export default {
         "husky",
         // Used in script which only runs in environment with `@octokit/rest` installed
         "@octokit/rest",
+        // The browser implementation of Node's `events` (imported by `models/typed-event-emitter.ts`): knip
+        // counts the import as the Node built-in, but browser bundlers need the package. It used to arrive
+        // only through `matrix-widget-api`, which this fork no longer depends on.
+        "events",
     ],
     ignoreBinaries: [
         // Used when available by reusable workflow `.github/workflows/release-make.yml`

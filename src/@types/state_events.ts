@@ -17,7 +17,7 @@ limitations under the License.
 import { type RoomType } from "./event.ts";
 import { type GuestAccess, type HistoryVisibility, type JoinRule, type RestrictedAllowType } from "./partials.ts";
 import { type ImageInfo } from "./media.ts";
-import { type PolicyRecommendation } from "../models/invites-ignorer.ts";
+import { type PolicyRecommendation } from "../models/invites-ignorer-types.ts";
 
 export interface RoomCanonicalAliasEventContent {
     alias?: string;

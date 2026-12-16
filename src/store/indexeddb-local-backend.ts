@@ -15,7 +15,7 @@ limitations under the License.
 */
 
 import { type IMinimalEvent, type ISyncData, type ISyncResponse, SyncAccumulator } from "../sync-accumulator.ts";
-import { deepCopy, promiseTry } from "../utils.ts";
+import { deepCopy, promiseTry } from "../utils/leaf.ts"; // not ../utils.ts: this file runs in the store worker
 import { exists as idbExists } from "../indexeddb-helpers.ts";
 import { logger } from "../logger.ts";
 import type { SyncUserProfile, IStateEventWithRoomId, IStoredClientOpts } from "../matrix.ts";

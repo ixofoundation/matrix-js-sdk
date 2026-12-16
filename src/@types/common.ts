@@ -22,3 +22,8 @@ export type XOR<T, U> = T | U extends object ? (Without<T, U> & U) | (Without<U,
 export type Writeable<T> = { -readonly [P in keyof T]: T[P] };
 
 export type EmptyObject = Record<PropertyKey, never>;
+
+/**
+ * Represents either just T1, just T2, or T1 and T2 mixed.
+ */
+export type EitherAnd<T1, T2> = (T1 & T2) | T1 | T2;

@@ -14,9 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-import { M_POLL_START } from "matrix-events-sdk";
-
-import { M_POLL_END, M_POLL_RESPONSE } from "../@types/polls.ts";
+import { M_POLL_END, M_POLL_RESPONSE, M_POLL_START } from "../@types/polls.ts";
 import { type MatrixClient } from "../client.ts";
 import { type PollStartEvent } from "../extensible_events_v1/PollStartEvent.ts";
 import { type MatrixEvent } from "./event.ts";

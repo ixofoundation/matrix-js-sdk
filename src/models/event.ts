@@ -19,8 +19,6 @@ limitations under the License.
  * the public classes.
  */
 
-import { type ExtensibleEvent, ExtensibleEvents } from "matrix-events-sdk";
-
 import { logger } from "../logger.ts";
 import {
     EVENT_VISIBILITY_CHANGE_TYPE,
@@ -47,8 +45,12 @@ import { type Membership } from "../@types/membership.ts";
 import { DecryptionFailureCode } from "../crypto-api/index.ts";
 import { type RoomState } from "./room-state.ts";
 import { type EmptyObject } from "../@types/common.ts";
+import { type ExtensibleEvent } from "../extensible_events_v1/ExtensibleEvent.ts";
+import { parsePollEvent } from "../extensible_events_v1/parse.ts";
+import { isValidStickyDuration, isValidStickyTtl, MAX_STICKY_DURATION_MS } from "./sticky.ts";
 
 export { EventStatus } from "./event-status.ts";
+export { MAX_STICKY_DURATION_MS, isValidStickyDuration, isValidStickyTtl } from "./sticky.ts";
 
 export interface IContent {
     [key: string]: any;
@@ -213,31 +215,6 @@ export interface IMessageVisibilityHidden {
 }
 // A singleton implementing `IMessageVisibilityVisible`.
 const MESSAGE_VISIBLE: IMessageVisibilityVisible = Object.freeze({ visible: true });
-export const MAX_STICKY_DURATION_MS = 3600000;
-
-/**
- * Check whether a value is a valid sticky duration, i.e. a strictly positive integer.
- * Values above {@link MAX_STICKY_DURATION_MS} are permitted. Callers should clamp them
- * separately.
- * @param value The sticky duration as set by the sender in milliseconds.
- *
- * @experimental Part of MSC4354.
- */
-export function isValidStickyDuration(value: unknown): value is number {
-    return Number.isInteger(value) && (value as number) > 0;
-}
-
-/**
- * Check whether a value is a valid sticky TTL, i.e. a non-negative integer.
- * Values above {@link MAX_STICKY_DURATION_MS} are permitted. Callers should clamp them
- * separately.
- * @param value The remaining sticky duration computed by the HS on sync (`unsigned`) in milliseconds.
- *
- * @experimental Part of MSC4354.
- */
-export function isValidStickyTtl(value: unknown): value is number {
-    return Number.isInteger(value) && (value as number) >= 0;
-}
 
 export enum MatrixEventEvent {
     /**
@@ -498,11 +475,13 @@ export class MatrixEvent extends TypedEventEmitter<MatrixEventEmittedEvents, Mat
      * return a falsy value if the event could not be parsed as an extensible
      * event.
      *
+     * Only poll events (start, response and end) are parsed; every other event gives `undefined`.
+     *
      * @deprecated Use stable functions where possible.
      */
     public get unstableExtensibleEvent(): ExtensibleEvent | undefined {
         if (!this._hasCachedExtEv) {
-            this._cachedExtEv = ExtensibleEvents.parse(this.getEffectiveEvent()) ?? undefined;
+            this._cachedExtEv = parsePollEvent(this.getEffectiveEvent()) ?? undefined;
         }
         return this._cachedExtEv;
     }

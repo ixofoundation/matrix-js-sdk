@@ -14,9 +14,9 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-import { type EitherAnd, NamespacedValue, UnstableValue } from "matrix-events-sdk";
-
 import { isProvided } from "../extensible_events_v1/utilities.ts";
+import { NamespacedValue, UnstableValue } from "../extensible_events_v1/NamespacedValue.ts";
+import { type EitherAnd } from "./common.ts";
 
 // Types and utilities for MSC1767: Extensible events (version 1) in Matrix
 

@@ -14,7 +14,6 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-import fetchMock from "@fetch-mock/vitest";
 import { type Mocked, type MockedFunction } from "vitest";
 
 import { FetchHttpApi } from "../../../src/http-api/fetch";
@@ -27,65 +26,15 @@ import {
     type IHttpOpts,
     MatrixError,
     Method,
-    TokenRefreshError,
 } from "../../../src";
 import { emitPromise } from "../../test-utils/test-utils";
-import { type QueryDict, sleep } from "../../../src/utils";
+import { type QueryDict } from "../../../src/utils";
 import { type Logger } from "../../../src/logger";
-import { makeDelegatedAuthMetadata } from "../../test-utils/auth";
-
-function makeTokenResponse(
-    accessToken: string,
-    refreshToken?: string,
-    expiresIn?: number,
-): { access_token: string; refresh_token?: string; token_type: string; expires_in?: number } {
-    return {
-        access_token: accessToken,
-        refresh_token: refreshToken,
-        token_type: "Bearer",
-        expires_in: expiresIn,
-    };
-}
 
 describe("FetchHttpApi", () => {
     const baseUrl = "http://baseUrl";
     const idBaseUrl = "http://idBaseUrl";
     const prefix = ClientPrefix.V3;
-    const tokenInactiveError = new MatrixError({ errcode: "M_UNKNOWN_TOKEN", error: "Token is not active" }, 401);
-
-    /** The URL a `fetch` was called with, as a string. The SDK only ever passes a `URL` or a string. */
-    const requestUrl = (resource: RequestInfo | URL): string => (resource as URL | string).toString();
-
-    /**
-     * Wraps a mocked `fetchFn` so that it only sees requests to the homeserver: requests to any other origin,
-     * i.e. the authorization server, are handed to `fetchMock` instead. The SDK makes its authorization server
-     * requests via `fetchFn` too, so this lets a test stub the homeserver with a simple mock whilst stubbing the
-     * authorization server with `fetchMock` routes.
-     */
-    function homeserverOnly(fetchFn: MockedFunction<Window["fetch"]>): typeof globalThis.fetch {
-        const homeserverOrigin = new URL(baseUrl).origin;
-        return (resource, init) =>
-            new URL(requestUrl(resource)).origin === homeserverOrigin
-                ? fetchFn(resource, init)
-                : fetchMock.fetchHandler(resource, init);
-    }
-
-    /**
-     * Makes a `fetchFn` whose response to a request never resolves, but rejects with an `AbortError` if the
-     * request's signal is aborted, in the same way as a real `fetch` would. Requests to any other origin get
-     * `homeserverResponse`.
-     */
-    function makeHangingAuthServerFetchFn(homeserverResponse: unknown): MockedFunction<Window["fetch"]> {
-        const homeserverOrigin = new URL(baseUrl).origin;
-        return vi.fn((resource: URL | RequestInfo, init?: RequestInit): Promise<Response> => {
-            if (new URL(requestUrl(resource)).origin === homeserverOrigin) {
-                return Promise.resolve(homeserverResponse as Response);
-            }
-            return new Promise<Response>((_resolve, reject) => {
-                init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
-            });
-        });
-    }
 
     beforeEach(() => {
         vi.useRealTimers();
@@ -362,302 +311,96 @@ describe("FetchHttpApi", () => {
             expect((fetchFn.mock.calls[0][1]!.headers as Record<string, any>).Authorization).toBeUndefined();
         });
 
-        describe("with refresh token", () => {
+        describe("when an unknown token error is encountered", () => {
+            // ixo fork: OAuth2 token refresh was removed, so an unknown token always ends the session
+            // unless the access token was replaced while the request was in flight.
             const accessToken = "test-access-token";
             const refreshToken = "test-refresh-token";
-            const clientId = "test-client-id";
-            const redirectUri = "https://test.org";
-            const authMetadata = makeDelegatedAuthMetadata("https://issuer.org/");
-            const oauth2ClientConfig = {
-                clientId,
-                redirectUri,
+            const unknownTokenErrBody = {
+                errcode: "M_UNKNOWN_TOKEN",
+                error: "Token is not active",
+                soft_logout: false,
+            };
+            const unknownTokenErr = new MatrixError(unknownTokenErrBody, 401, undefined, undefined, expect.anything());
+            const unknownTokenResponse = {
+                ok: false,
+                status: 401,
+                headers: {
+                    get(name: string): string | null {
+                        return name === "Content-Type" ? "application/json" : null;
+                    },
+                },
+                text: vi.fn().mockResolvedValue(JSON.stringify(unknownTokenErrBody)),
+            };
+            const okayResponse = {
+                ok: true,
+                status: 200,
+                json: vi.fn().mockResolvedValue({ x: 1 }),
             };
 
-            describe("when an unknown token error is encountered", () => {
-                const unknownTokenErrBody = {
-                    errcode: "M_UNKNOWN_TOKEN",
-                    error: "Token is not active",
-                    soft_logout: false,
-                };
-                const unknownTokenErr = new MatrixError(
-                    unknownTokenErrBody,
-                    401,
-                    undefined,
-                    undefined,
-                    expect.anything(),
+            it.each([
+                ["with a refresh token", { refreshToken }],
+                ["without a refresh token", {}],
+            ])("should emit logout and throw %s", async (_name, extraOpts) => {
+                const fetchFn = vi.fn().mockResolvedValue(unknownTokenResponse);
+                const emitter = new TypedEventEmitter<HttpApiEvent, HttpApiEventHandlerMap>();
+                vi.spyOn(emitter, "emit");
+                const logger = { debug: vi.fn(), warn: vi.fn(), error: vi.fn() } as unknown as Mocked<Logger>;
+                const api = new FetchHttpApi(emitter, {
+                    baseUrl,
+                    prefix,
+                    fetchFn,
+                    accessToken,
+                    onlyData: true,
+                    logger,
+                    ...extraOpts,
+                });
+                await expect(api.authedRequest(Method.Post, "/account/password")).rejects.toThrow(unknownTokenErr);
+                expect(emitter.emit).toHaveBeenCalledWith(HttpApiEvent.SessionLoggedOut, unknownTokenErr);
+                expect(fetchFn).toHaveBeenCalledTimes(1);
+                expect(logger.error).toHaveBeenCalledWith(
+                    "Unable to refresh token - no refresh token or OAuth2 client config",
                 );
-                const unknownTokenResponse = {
-                    ok: false,
-                    status: 401,
-                    headers: {
-                        get(name: string): string | null {
-                            return name === "Content-Type" ? "application/json" : null;
-                        },
-                    },
-                    text: vi.fn().mockResolvedValue(JSON.stringify(unknownTokenErrBody)),
-                };
-                const okayResponse = {
-                    ok: true,
-                    status: 200,
-                    json: vi.fn().mockResolvedValue({ x: 1 }),
-                };
+            });
 
-                describe("without an oauth2ClientConfig", () => {
-                    it("should emit logout and throw", async () => {
-                        const fetchFn = vi.fn().mockResolvedValue(unknownTokenResponse);
-                        const emitter = new TypedEventEmitter<HttpApiEvent, HttpApiEventHandlerMap>();
-                        vi.spyOn(emitter, "emit");
-                        const api = new FetchHttpApi(emitter, {
-                            baseUrl,
-                            prefix,
-                            fetchFn,
-                            accessToken,
-                            refreshToken,
-                            onlyData: true,
-                        });
-                        await expect(api.authedRequest(Method.Post, "/account/password")).rejects.toThrow(
-                            unknownTokenErr,
-                        );
-                        expect(emitter.emit).toHaveBeenCalledWith(HttpApiEvent.SessionLoggedOut, unknownTokenErr);
-                    });
-                });
+            it("should not emit logout when inhibitLogoutEmit is set, but still throw", async () => {
+                const fetchFn = vi.fn().mockResolvedValue(unknownTokenResponse);
+                const emitter = new TypedEventEmitter<HttpApiEvent, HttpApiEventHandlerMap>();
+                vi.spyOn(emitter, "emit");
+                const api = new FetchHttpApi(emitter, { baseUrl, prefix, fetchFn, accessToken, onlyData: true });
+                await expect(
+                    api.authedRequest(Method.Post, "/account/password", undefined, undefined, {
+                        inhibitLogoutEmit: true,
+                    }),
+                ).rejects.toThrow(unknownTokenErr);
+                expect(emitter.emit).not.toHaveBeenCalledWith(HttpApiEvent.SessionLoggedOut, expect.anything());
+            });
 
-                describe("with an oauth2ClientConfig", () => {
-                    const makeOAuthApi = (
-                        fetchFn: typeof globalThis.fetch,
-                        extraOpts: Partial<IHttpOpts> = {},
-                    ): { api: FetchHttpApi<any>; emitter: TypedEventEmitter<HttpApiEvent, HttpApiEventHandlerMap> } => {
-                        const emitter = new TypedEventEmitter<HttpApiEvent, HttpApiEventHandlerMap>();
-                        vi.spyOn(emitter, "emit");
-                        const api = new FetchHttpApi(emitter, {
-                            baseUrl,
-                            prefix,
-                            fetchFn,
-                            oauth2ClientConfig,
-                            authMetadataCallback: () => Promise.resolve(authMetadata),
-                            accessToken,
-                            refreshToken,
-                            onlyData: true,
-                            ...extraOpts,
-                        });
-                        return { api, emitter };
-                    };
+            it("should retry with the new access token if it was replaced while the request was in flight", async () => {
+                const firstResponse = Promise.withResolvers<unknown>();
+                const fetchFn = vi.fn().mockReturnValueOnce(firstResponse.promise).mockResolvedValue(okayResponse);
+                const emitter = new TypedEventEmitter<HttpApiEvent, HttpApiEventHandlerMap>();
+                vi.spyOn(emitter, "emit");
+                const api = new FetchHttpApi(emitter, { baseUrl, prefix, fetchFn, accessToken, onlyData: true });
 
-                    it("should emit logout and throw when token refresh fails", async () => {
-                        fetchMock.post(authMetadata.token_endpoint, {
-                            status: 400,
-                            body: {
-                                // These fields mean the error is interpreted as an OAuth error which
-                                // is what would be thrown: the client doesn't log out on general errors.
-                                error: "failed",
-                                error_description: "It didn't work",
-                                error_uri: "http://fail.dummy/dunwork",
-                            },
-                        });
-                        const fetchFn = vi.fn().mockResolvedValue(unknownTokenResponse);
-                        const { api, emitter } = makeOAuthApi(homeserverOnly(fetchFn));
-                        await expect(api.authedRequest(Method.Post, "/account/password")).rejects.toThrow(
-                            unknownTokenErr,
-                        );
-                        expect(fetchMock).toHaveFetched(authMetadata.token_endpoint);
-                        expect(emitter.emit).toHaveBeenCalledWith(HttpApiEvent.SessionLoggedOut, unknownTokenErr);
-                    });
+                const prom = api.authedRequest(Method.Get, "/path");
+                await vi.waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(1));
+                api.opts.accessToken = "replaced-access-token";
+                firstResponse.resolve(unknownTokenResponse);
 
-                    it("should not emit logout but still throw when token refresh fails with a regular MatrixError", async () => {
-                        fetchMock.post(authMetadata.token_endpoint, {
-                            status: 400,
-                            headers: { "Content-Type": "application/json" },
-                            body: {
-                                // A Matrix-style error body rather than an OAuth one, so this is
-                                // a regular MatrixError which should not cause a logout.
-                                errcode: "M_UNKNOWN",
-                                error: "Something went wrong",
-                            },
-                        });
-                        const fetchFn = vi.fn().mockResolvedValue(unknownTokenResponse);
-                        const { api, emitter } = makeOAuthApi(homeserverOnly(fetchFn));
-                        await expect(api.authedRequest(Method.Post, "/account/password")).rejects.toThrow(
-                            new TokenRefreshError(unknownTokenErr),
-                        );
-                        expect(fetchMock).toHaveFetched(authMetadata.token_endpoint);
-                        expect(emitter.emit).not.toHaveBeenCalledWith(HttpApiEvent.SessionLoggedOut, unknownTokenErr);
-                    });
-
-                    it("should not emit logout but still throw when token refresh fails due to transitive fault", async () => {
-                        fetchMock.post(authMetadata.token_endpoint, { throws: new Error("transitive fault") });
-                        const fetchFn = vi.fn().mockResolvedValue(unknownTokenResponse);
-                        const { api, emitter } = makeOAuthApi(homeserverOnly(fetchFn));
-                        await expect(api.authedRequest(Method.Post, "/account/password")).rejects.toThrow(
-                            new TokenRefreshError(unknownTokenErr),
-                        );
-                        expect(fetchMock).toHaveFetched(authMetadata.token_endpoint);
-                        expect(emitter.emit).not.toHaveBeenCalledWith(HttpApiEvent.SessionLoggedOut, unknownTokenErr);
-                    });
-
-                    it("should refresh token and retry request", async () => {
-                        const newAccessToken = "new-access-token";
-                        const newRefreshToken = "new-refresh-token";
-                        fetchMock.post(authMetadata.token_endpoint, {
-                            status: 200,
-                            headers: { "Content-Type": "application/json" },
-                            body: makeTokenResponse(newAccessToken, newRefreshToken),
-                        });
-                        const fetchFn = vi
-                            .fn()
-                            .mockResolvedValueOnce(unknownTokenResponse)
-                            .mockResolvedValueOnce(okayResponse);
-                        const { api, emitter } = makeOAuthApi(homeserverOnly(fetchFn));
-                        const result = await api.authedRequest(Method.Post, "/account/password", undefined, undefined, {
-                            headers: {},
-                        });
-                        expect(result).toEqual({ x: 1 });
-                        expect(fetchMock).toHaveFetchedTimes(1, authMetadata.token_endpoint);
-
-                        expect(fetchFn).toHaveBeenCalledTimes(2);
-                        // uses new access token
-                        expect(fetchFn.mock.calls[1][1].headers.Authorization).toEqual("Bearer new-access-token");
-                        expect(emitter.emit).not.toHaveBeenCalledWith(HttpApiEvent.SessionLoggedOut, unknownTokenErr);
-                    });
-
-                    it("should use the configured logger for requests to the authorization server", async () => {
-                        fetchMock.post(authMetadata.token_endpoint, {
-                            status: 200,
-                            headers: { "Content-Type": "application/json" },
-                            body: makeTokenResponse("new-access-token", "new-refresh-token"),
-                        });
-                        const fetchFn = vi
-                            .fn()
-                            .mockResolvedValueOnce(unknownTokenResponse)
-                            .mockResolvedValueOnce(okayResponse);
-                        const logger = {
-                            debug: vi.fn(),
-                            warn: vi.fn(),
-                            error: vi.fn(),
-                        } as unknown as Mocked<Logger>;
-                        const { api } = makeOAuthApi(homeserverOnly(fetchFn), { logger });
-
-                        await api.authedRequest(Method.Post, "/account/password");
-
-                        expect(logger.debug).toHaveBeenCalledWith(`OAuth2: --> POST ${authMetadata.token_endpoint}`);
-                    });
-
-                    it("should not try to refresh the token if it has plenty of time left before expiry", async () => {
-                        // We can't specify an expiry for the initial token, so this should:
-                        // * Try once, fail
-                        // * Attempt a refresh, get a token that's not expired
-                        // * Try again, still fail
-                        // * Not refresh the token because it's not expired
-                        // ...which is TWO attempts and ONE refresh (which doesn't really
-                        // count because it's only to get a token with an expiry)
-                        const newAccessToken = "new-access-token";
-                        const newRefreshToken = "new-refresh-token";
-                        fetchMock.post(authMetadata.token_endpoint, {
-                            status: 200,
-                            headers: { "Content-Type": "application/json" },
-                            // This needs to be sufficiently high that it's over the threshold for
-                            // 'plenty of time' (which is a minute in practice).
-                            body: makeTokenResponse(newAccessToken, newRefreshToken, 5 * 60),
-                        });
-
-                        // fetch doesn't like our new or old tokens
-                        const fetchFn = vi.fn().mockResolvedValue(unknownTokenResponse);
-
-                        const { api, emitter } = makeOAuthApi(homeserverOnly(fetchFn));
-                        await expect(api.authedRequest(Method.Post, "/account/password")).rejects.toThrowError(
-                            unknownTokenErr,
-                        );
-
-                        // tried to refresh the token once (to get the one with an expiry)
-                        expect(fetchMock).toHaveFetchedTimes(1, authMetadata.token_endpoint);
-
-                        expect(fetchFn).toHaveBeenCalledTimes(2);
-                        // uses new access token on retry
-                        expect(fetchFn.mock.calls[1][1].headers.Authorization).toEqual("Bearer new-access-token");
-
-                        // logged out after refreshed access token is rejected
-                        expect(emitter.emit).toHaveBeenCalledWith(HttpApiEvent.SessionLoggedOut, unknownTokenErr);
-                    });
-
-                    it("should try to refresh the token if it will expire soon", { timeout: 20_000 }, async () => {
-                        const newAccessToken = "new-access-token";
-                        const newRefreshToken = "new-refresh-token";
-
-                        // first two refreshes return a token that will expire 'soon'; the third
-                        // returns one with adequate time left so it stops retrying and fails the request.
-                        fetchMock
-                            .postOnce(authMetadata.token_endpoint, {
-                                status: 200,
-                                headers: { "Content-Type": "application/json" },
-                                body: makeTokenResponse(newAccessToken, newRefreshToken, 1),
-                            })
-                            .postOnce(authMetadata.token_endpoint, {
-                                status: 200,
-                                headers: { "Content-Type": "application/json" },
-                                body: makeTokenResponse(newAccessToken, newRefreshToken, 1),
-                            })
-                            .postOnce(authMetadata.token_endpoint, {
-                                status: 200,
-                                headers: { "Content-Type": "application/json" },
-                                body: makeTokenResponse(newAccessToken, newRefreshToken, 5 * 60),
-                            });
-
-                        const fetchFn = vi.fn().mockResolvedValue(unknownTokenResponse);
-
-                        const { api } = makeOAuthApi(homeserverOnly(fetchFn));
-                        await expect(api.authedRequest(Method.Post, "/account/password")).rejects.toThrowError(
-                            unknownTokenErr,
-                        );
-
-                        // We should have seen the 3 token refreshes, as above.
-                        expect(fetchMock).toHaveFetchedTimes(3, authMetadata.token_endpoint);
-                    });
-
-                    it("should make token refresh requests via fetchFn", async () => {
-                        const homeserverResponses = [unknownTokenResponse, okayResponse];
-                        const fetchFn = vi.fn((resource: URL | RequestInfo): Promise<Response> => {
-                            if (requestUrl(resource) === authMetadata.token_endpoint) {
-                                return Promise.resolve(
-                                    new Response(JSON.stringify(makeTokenResponse("new-access-token", "new-refresh")), {
-                                        status: 200,
-                                        headers: { "Content-Type": "application/json" },
-                                    }),
-                                );
-                            }
-                            return Promise.resolve(homeserverResponses.shift() as unknown as Response);
-                        });
-                        const { api } = makeOAuthApi(fetchFn);
-
-                        await expect(api.authedRequest(Method.Get, "/path")).resolves.toEqual({ x: 1 });
-
-                        expect(fetchFn).toHaveBeenCalledWith(
-                            authMetadata.token_endpoint,
-                            expect.objectContaining({ method: "POST", signal: expect.any(AbortSignal) }),
-                        );
-                        expect(fetchMock).not.toHaveFetched(authMetadata.token_endpoint);
-                        expect(api.opts.accessToken).toBe("new-access-token");
-                        expect(api.opts.refreshToken).toBe("new-refresh");
-                    });
-
-                    it("should abort an in-flight token refresh request when abort() is called", async () => {
-                        const fetchFn = makeHangingAuthServerFetchFn(unknownTokenResponse);
-                        const { api, emitter } = makeOAuthApi(fetchFn);
-
-                        const prom = api.authedRequest(Method.Get, "/path");
-                        // wait for the homeserver request to fail and the token request to be made
-                        await vi.waitFor(() =>
-                            expect(fetchFn).toHaveBeenCalledWith(authMetadata.token_endpoint, expect.anything()),
-                        );
-                        const tokenRequestSignal = fetchFn.mock.calls.at(-1)![1]!.signal!;
-                        expect(tokenRequestSignal.aborted).toBe(false);
-
-                        api.abort();
-
-                        await expect(prom).rejects.toThrow(TokenRefreshError);
-                        expect(tokenRequestSignal.aborted).toBe(true);
-                        // an aborted refresh is not evidence that the session is invalid
-                        expect(emitter.emit).not.toHaveBeenCalledWith(HttpApiEvent.SessionLoggedOut, expect.anything());
-                    });
-                });
+                await expect(prom).resolves.toEqual({ x: 1 });
+                expect(fetchFn).toHaveBeenCalledTimes(2);
+                expect(fetchFn.mock.calls[0][1]).toEqual(
+                    expect.objectContaining({
+                        headers: expect.objectContaining({ Authorization: `Bearer ${accessToken}` }),
+                    }),
+                );
+                expect(fetchFn.mock.calls[1][1]).toEqual(
+                    expect.objectContaining({
+                        headers: expect.objectContaining({ Authorization: "Bearer replaced-access-token" }),
+                    }),
+                );
+                expect(emitter.emit).not.toHaveBeenCalledWith(HttpApiEvent.SessionLoggedOut, expect.anything());
             });
         });
     });
@@ -833,114 +576,6 @@ describe("FetchHttpApi", () => {
               "FetchHttpApi: <-- GET https://server:8448/some/path?query=xxx [1234ms 200]",
             ]
         `);
-    });
-
-    const makeUnknownTokenRefreshSetup = (issuer: string) => {
-        const authMetadata = makeDelegatedAuthMetadata(issuer);
-        const oauth2ClientConfig = {
-            clientId: "test-client-id",
-            redirectUri: "https://test.org",
-        };
-        const deferredTokenRefresh = Promise.withResolvers<Parameters<typeof fetchMock.post>[1]>();
-        fetchMock.post(authMetadata.token_endpoint, () => deferredTokenRefresh.promise);
-
-        const fetchFn = vi.fn().mockResolvedValue({
-            ok: false,
-            status: tokenInactiveError.httpStatus,
-            async text() {
-                return JSON.stringify(tokenInactiveError.data);
-            },
-            async json() {
-                return tokenInactiveError.data;
-            },
-            headers: {
-                get: vi.fn().mockReturnValue("application/json"),
-            },
-        });
-
-        const api = new FetchHttpApi(new TypedEventEmitter<any, any>(), {
-            baseUrl,
-            prefix,
-            fetchFn: homeserverOnly(fetchFn),
-            oauth2ClientConfig,
-            authMetadataCallback: () => Promise.resolve(authMetadata),
-            accessToken: "ACCESS_TOKEN",
-            refreshToken: "REFRESH_TOKEN",
-            onlyData: true,
-        });
-
-        return { authMetadata, deferredTokenRefresh, fetchFn, api };
-    };
-
-    const makeSuccessFetchResponse = () => ({
-        ok: true,
-        status: 200,
-        async text() {
-            return "{}";
-        },
-        async json() {
-            return {};
-        },
-        headers: {
-            get: vi.fn().mockReturnValue("application/json"),
-        },
-    });
-
-    it("should not make multiple concurrent refresh token requests", async () => {
-        const { authMetadata, deferredTokenRefresh, fetchFn, api } = makeUnknownTokenRefreshSetup(
-            "https://issuer-concurrent.org/",
-        );
-
-        const prom1 = api.authedRequest(Method.Get, "/path1");
-        const prom2 = api.authedRequest(Method.Get, "/path2");
-
-        await sleep(0); // wait for requests to fire
-        expect(fetchFn).toHaveBeenCalledTimes(2);
-        fetchFn.mockResolvedValue(makeSuccessFetchResponse());
-        deferredTokenRefresh.resolve({
-            status: 200,
-            headers: { "Content-Type": "application/json" },
-            body: makeTokenResponse("NEW_ACCESS_TOKEN", "NEW_REFRESH_TOKEN"),
-        });
-
-        await prom1;
-        await prom2;
-        expect(fetchFn).toHaveBeenCalledTimes(4); // 2 original calls + 2 retries
-        expect(fetchMock).toHaveFetchedTimes(1, authMetadata.token_endpoint);
-        expect(api.opts.accessToken).toBe("NEW_ACCESS_TOKEN");
-        expect(api.opts.refreshToken).toBe("NEW_REFRESH_TOKEN");
-    });
-
-    it("should use newly refreshed token if request starts mid-refresh", async () => {
-        const { authMetadata, deferredTokenRefresh, fetchFn, api } = makeUnknownTokenRefreshSetup(
-            "https://issuer-midrefresh.org/",
-        );
-
-        const prom1 = api.authedRequest(Method.Get, "/path1");
-        await sleep(0); // wait for request to fire
-
-        const prom2 = api.authedRequest(Method.Get, "/path2");
-        await sleep(0); // wait for request to fire
-
-        deferredTokenRefresh.resolve({
-            status: 200,
-            headers: { "Content-Type": "application/json" },
-            body: makeTokenResponse("NEW_ACCESS_TOKEN", "NEW_REFRESH_TOKEN"),
-        });
-        fetchFn.mockResolvedValue(makeSuccessFetchResponse());
-
-        await prom1;
-        await prom2;
-        expect(fetchFn).toHaveBeenCalledTimes(3); // 2 original calls + 1 retry
-        expect(fetchFn.mock.calls[0][1]).toEqual(
-            expect.objectContaining({ headers: expect.objectContaining({ Authorization: "Bearer ACCESS_TOKEN" }) }),
-        );
-        expect(fetchFn.mock.calls[2][1]).toEqual(
-            expect.objectContaining({ headers: expect.objectContaining({ Authorization: "Bearer NEW_ACCESS_TOKEN" }) }),
-        );
-        expect(fetchMock).toHaveFetchedTimes(1, authMetadata.token_endpoint);
-        expect(api.opts.accessToken).toBe("NEW_ACCESS_TOKEN");
-        expect(api.opts.refreshToken).toBe("NEW_REFRESH_TOKEN");
     });
 });
 

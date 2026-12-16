@@ -19,14 +19,12 @@ limitations under the License.
  */
 
 import { logger } from "./logger.ts";
-import { deepCopy } from "./utils.ts";
-import {
-    isValidStickyDuration,
-    isValidStickyTtl,
-    MAX_STICKY_DURATION_MS,
-    type IContent,
-    type IUnsigned,
-} from "./models/event.ts";
+// Only leaf modules here (and `import type`): this file runs inside the IndexedDB store worker, and a value import
+// of `./utils.ts` or `./models/event.ts` pulls the homoglyph table or the whole client into the worker bundle.
+// `spec/unit/indexeddb-worker-graph.spec.ts` checks this.
+import { deepCopy } from "./utils/leaf.ts";
+import { isValidStickyDuration, isValidStickyTtl, MAX_STICKY_DURATION_MS } from "./models/sticky.ts";
+import { type IContent, type IUnsigned } from "./models/event.ts";
 import { type IRoomSummary } from "./models/room-summary.ts";
 import { type EventType } from "./@types/event.ts";
 import { UNREAD_THREAD_NOTIFICATIONS } from "./@types/sync.ts";

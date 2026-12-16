@@ -108,6 +108,32 @@ function getFilterName(userId: string, suffix?: string): string {
     return `FILTER_SYNC_${userId}` + (suffix ? "_" + suffix : "");
 }
 
+/** Marks `promise` as handled (whoever awaits it still sees a rejection) and returns it unchanged. */
+function markHandled<T>(promise: Promise<T>): Promise<T> {
+    promise.catch(() => {});
+    return promise;
+}
+
+/**
+ * Resolves in a new task, that is after every promise reaction that is queued now and all that those
+ * queue. A message channel rather than a timer: browsers hold back the timers of a tab in the
+ * background (to once a second, later once a minute), and a start-up must not wait for that.
+ */
+function nextTask(): Promise<void> {
+    return new Promise((resolve) => {
+        if (typeof MessageChannel !== "function") {
+            setTimeout(resolve, 0);
+            return;
+        }
+        const channel = new MessageChannel();
+        channel.port1.onmessage = (): void => {
+            channel.port1.close();
+            resolve();
+        };
+        channel.port2.postMessage(null);
+    });
+}
+
 /**
  * Options passed into the constructor of SyncApi by MatrixClient
  */
@@ -116,6 +142,14 @@ export interface SyncApiOptions {
      * If crypto is enabled on our client, callbacks into the crypto module
      */
     cryptoCallbacks?: SyncCryptoCallbacks;
+
+    /**
+     * The same, asked each time sync data is processed; takes the place of `cryptoCallbacks`.
+     * {@link MatrixClient#startClient} builds the sync loop at once, where it used to build it after
+     * a round trip to the server (`/versions`): crypto that an app sets up in that time (it should be
+     * set up before `startClient` is called, and both IXO apps do) still receives every sync.
+     */
+    getCryptoCallbacks?: () => SyncCryptoCallbacks | undefined;
 
     /**
      * A function which is called
@@ -127,6 +161,15 @@ export interface SyncApiOptions {
 
     /** Logger instance to use for writing debug logs. */
     logger: Logger;
+
+    /**
+     * Settles once the client knows what the server supports (`/versions`, thread support), which is
+     * also when {@link MatrixClient#startClient} resolves. {@link SyncApi#sync} sends its start-up
+     * requests without waiting for it, but builds no default filter and processes no sync data
+     * (saved or live), so reports no sync state, before it has settled and the caller of
+     * `startClient` has had its turn. Must never reject.
+     */
+    serverSupportReady?: Promise<void>;
 }
 
 interface ISyncOptions {
@@ -216,6 +259,46 @@ export class SyncApi {
     private notifEvents: MatrixEvent[] = []; // accumulator of sync events in the current sync response
     private failedSyncCount = 0; // Number of consecutive failed /sync requests
     private presence?: SetPresence;
+    /** The filter whose id the sync loop uses, kept to create it again if the server rejects the id. */
+    private syncFilter?: Filter;
+    /** Whether {@link SyncApi#recreateRejectedFilter} has already run for this sync loop. */
+    private filterRecreated = false;
+    /** The `filter` parameter of the last /sync request sent: a filter id or an inline JSON filter. */
+    private lastRequestFilter?: string;
+    /** The recovery in progress after a start-up request failed, see {@link SyncApi#recoverFromSyncStartupError}. */
+    private startupRecovery?: Promise<void>;
+    /** Whether a start-up request (push rules, filter) has failed and been retried. */
+    private startupRecovered = false;
+    /** Made on first use, see {@link SyncApi#processingReady}. */
+    private processingGate?: Promise<void>;
+
+    /** The crypto module's callbacks, if crypto is enabled: see {@link SyncApiOptions#getCryptoCallbacks}. */
+    private get cryptoCallbacks(): SyncCryptoCallbacks | undefined {
+        return this.syncOpts.getCryptoCallbacks ? this.syncOpts.getCryptoCallbacks() : this.syncOpts.cryptoCallbacks;
+    }
+
+    /** See {@link SyncApiOptions#serverSupportReady}. */
+    private get serverSupportReady(): Promise<void> {
+        return this.syncOpts.serverSupportReady ?? Promise.resolve();
+    }
+
+    /**
+     * What processing sync data (saved or live) waits for: the server's features being known, as
+     * before the start-up requests ran side by side, and then one task more.
+     *
+     * The features: thread handling reads them (`Thread.hasServerSide*`, `canSupport`), and an app's
+     * sync listener may.
+     *
+     * The task: `startClient` resolves on the same promise. An app that awaits `startClient()` and
+     * only then listens for the sync state must not miss the first one, as it could not when
+     * `startClient` returned before the store had been read. In a new task, the code after that
+     * `await` has run, however many async functions it is wrapped in.
+     */
+    private get processingReady(): Promise<void> {
+        const started = this.syncOpts.serverSupportReady;
+        if (!started) return Promise.resolve();
+        return (this.processingGate ??= started.then(nextTask));
+    }
 
     /**
      * Construct an entity which is able to sync with a homeserver.
@@ -579,15 +662,23 @@ export class SyncApi {
         return this.syncStateData ?? null;
     }
 
-    public async recoverFromSyncStartupError(savedSyncPromise: Promise<void> | undefined, error: Error): Promise<void> {
-        // Wait for the saved sync to complete - we send the pushrules and filter requests
-        // before the saved sync has finished so they can run in parallel, but only process
-        // the results after the saved sync is done. Equivalently, we wait for it to finish
-        // before reporting failures from these functions.
-        await savedSyncPromise;
-        const keepaliveProm = this.startKeepAlives();
-        this.updateSyncState(SyncState.Error, { error });
-        await keepaliveProm;
+    public recoverFromSyncStartupError(savedSyncPromise: Promise<void> | undefined, error: Error): Promise<void> {
+        // The push rules and filter requests run at the same time, so both may fail in one outage:
+        // the second failure joins the recovery of the first instead of reporting the error again.
+        this.startupRecovered = true;
+        this.startupRecovery ??= (async (): Promise<void> => {
+            // Wait for the saved sync to complete - we send the pushrules and filter requests
+            // before the saved sync has finished so they can run in parallel, but only process
+            // the results after the saved sync is done. Equivalently, we wait for it to finish
+            // before reporting failures from these functions.
+            await savedSyncPromise;
+            const keepaliveProm = this.startKeepAlives();
+            this.updateSyncState(SyncState.Error, { error });
+            await keepaliveProm;
+        })().finally(() => {
+            this.startupRecovery = undefined;
+        });
+        return this.startupRecovery;
     }
 
     private shouldAbortSync(error: MatrixError): boolean {
@@ -672,17 +763,13 @@ export class SyncApi {
         }
     };
 
-    private getFilter = async (): Promise<{
+    private getFilter = async (
+        filter: Filter,
+    ): Promise<{
         filterId?: string;
         filter?: Filter;
     }> => {
         this.syncOpts.logger.debug("Getting filter...");
-        let filter: Filter;
-        if (this.opts.filter) {
-            filter = this.opts.filter;
-        } else {
-            filter = this.buildDefaultFilter();
-        }
 
         let filterId: string;
         try {
@@ -694,7 +781,7 @@ export class SyncApi {
             // otherwise the sync state will end up being incorrect
             this.syncOpts.logger.debug("Waiting for saved sync before retrying filter...");
             await this.recoverFromSyncStartupError(this.savedSyncPromise, <Error>err);
-            return this.getFilter(); // try again
+            return this.getFilter(filter); // try again
         }
         return { filter, filterId };
     };
@@ -712,6 +799,8 @@ export class SyncApi {
 
         if (this.client.isGuest()) {
             // no push rules for guests, no access to POST filter for guests.
+            // Processing the sync may need the server's features (thread support).
+            await this.processingReady;
             return this.doSync({});
         }
 
@@ -726,9 +815,14 @@ export class SyncApi {
 
         this.savedSyncPromise = this.client.store
             .getSavedSync()
-            .then((savedSync) => {
+            .then(async (savedSync) => {
                 this.syncOpts.logger.debug(`Got reply from saved sync, exists? ${!!savedSync}`);
                 if (savedSync) {
+                    // Reading the store did not need the server's features, processing rooms may.
+                    await this.processingReady;
+                    // Stopped while waiting (stopClient during the start): a stopped loop builds
+                    // no rooms and reports no state.
+                    if (!this.running) return;
                     return this.syncFromCache(savedSync);
                 }
             })
@@ -743,16 +837,68 @@ export class SyncApi {
         //   2) We need to get/create a filter which we can use for /sync.
         //   3) We need to prepare lazy loading for sync
         //   4) We need to store the client options
+        // They do not depend on each other, so they run at the same time. They are needed to
+        // *process* the first /sync response, not to *send* the request: an initial sync uses an
+        // inline filter, and an incremental one only waits for the filter id, which is known
+        // without a request when the stored id matches the definition (see getOrCreateFilter).
+        // A promise awaited only later is marked as handled now, so that it rejecting in the
+        // meantime is not reported as unhandled; awaiting it below still throws.
+        const pushRulesPromise = markHandled(this.getPushRules());
 
-        // Now start the first incremental sync request: this can also
-        // take a while so if we set it going now, we can wait for it
-        // to finish while we process our saved sync data.
-        await this.getPushRules();
+        if (!this.opts.filter) {
+            // The default filter depends on the server's features.
+            await this.serverSupportReady;
+            // Stopped while waiting (stopClient during the start): no filter is made and nothing
+            // is sent; the loop below reports STOPPED and ends.
+            if (!this.running) return this.doSync({});
+        }
         this.prepareSyncFilterLazyLoading();
         await this.prepareSyncFilterUserProfiles();
-        await this.storeClientOptions();
+        const storeOptionsPromise = markHandled(this.storeClientOptions());
 
-        const { filterId, filter } = await this.getFilter();
+        const syncFilter = this.opts.filter ?? this.buildDefaultFilter();
+        this.syncFilter = syncFilter;
+        const filterPromise = markHandled(this.getFilter(syncFilter));
+
+        // Now start the first sync request: this can also take a while so if we set
+        // it going now, we can wait for it to finish while we process our saved sync data.
+        let firstRequestFailed = false;
+        let sendFirstRequest: (() => Promise<ISyncResponse>) | undefined;
+        if (!this.currentSyncRequest) {
+            let firstSyncFilter: string | undefined;
+            const savedSyncToken = await savedSyncTokenPromise;
+
+            if (savedSyncToken) {
+                firstSyncFilter = (await filterPromise).filterId;
+                if (firstSyncFilter === undefined) return; // bail, getFilter failed
+                this.syncOpts.logger.debug("Sending first sync request...");
+            } else {
+                this.syncOpts.logger.debug("Sending initial sync request...");
+                const initialFilter = this.buildDefaultFilter();
+                // A copy: the timeline limit is for this one request, not for the filter that
+                // getFilter uploads at the same time for the requests after it.
+                initialFilter.setDefinition(deepCopy(syncFilter.getDefinition()));
+                initialFilter.setTimelineLimit(this.opts.initialSyncLimit!);
+                // Use an inline filter, no point uploading it for a single usage
+                firstSyncFilter = JSON.stringify(initialFilter.getDefinition());
+            }
+
+            // Send this first sync request here so we can then wait for the saved
+            // sync data to finish processing before we process the results of this one.
+            // Not when stopped while the token or the filter id was awaited (stopClient during the start).
+            if (this.running) {
+                sendFirstRequest = (): Promise<ISyncResponse> =>
+                    markHandled(this.doSyncRequest({ filter: firstSyncFilter }, savedSyncToken));
+                this.currentSyncRequest = sendFirstRequest();
+                this.currentSyncRequest.catch(() => {
+                    firstRequestFailed = true;
+                });
+            }
+        }
+
+        await pushRulesPromise;
+        await storeOptionsPromise;
+        const { filterId, filter } = await filterPromise;
         if (!filter) return; // bail, getFilter failed
 
         // reset the notifications timeline to prepare it to paginate from
@@ -761,29 +907,19 @@ export class SyncApi {
         // /notifications API somehow.
         this.client.resetNotifTimelineSet();
 
-        if (!this.currentSyncRequest) {
-            let firstSyncFilter = filterId;
-            const savedSyncToken = await savedSyncTokenPromise;
-
-            if (savedSyncToken) {
-                this.syncOpts.logger.debug("Sending first sync request...");
-            } else {
-                this.syncOpts.logger.debug("Sending initial sync request...");
-                const initialFilter = this.buildDefaultFilter();
-                initialFilter.setDefinition(filter.getDefinition());
-                initialFilter.setTimelineLimit(this.opts.initialSyncLimit!);
-                // Use an inline filter, no point uploading it for a single usage
-                firstSyncFilter = JSON.stringify(initialFilter.getDefinition());
-            }
-
-            // Send this first sync request here so we can then wait for the saved
-            // sync data to finish processing before we process the results of this one.
-            this.currentSyncRequest = this.doSyncRequest({ filter: firstSyncFilter }, savedSyncToken);
-        }
-
+        // Live sync data, like the saved sync, is processed only once the server's features are known.
+        await this.processingReady;
         // Now wait for the saved sync to finish...
         this.syncOpts.logger.debug("Waiting for saved sync before starting sync processing...");
         await this.savedSyncPromise;
+        // When the checks above had to recover from errors (an offline start), a first request that
+        // failed meanwhile is stale: the same request is sent again at once, as it was when the request
+        // was only sent after the checks, instead of going through a reconnect cycle for that old
+        // error. The same request: an initial sync keeps its inline filter with the initial limit
+        // (left to the loop, it would be asked with the filter id, so with the filter's own limit).
+        if (firstRequestFailed && this.startupRecovered) {
+            this.currentSyncRequest = this.running ? sendFirstRequest?.() : undefined;
+        }
         // process the first sync request and continue syncing with the normal filterId
         return this.doSync({ filter: filterId });
     }
@@ -869,6 +1005,7 @@ export class SyncApi {
                 }
                 data = await this.currentSyncRequest;
             } catch (e) {
+                if (await this.recreateRejectedFilter(<MatrixError>e, syncOptions)) continue;
                 const abort = await this.onSyncError(<MatrixError>e);
                 if (abort) return;
                 continue;
@@ -916,8 +1053,9 @@ export class SyncApi {
 
             // tell the crypto module to do its processing. It may block (to do a
             // /keys/changes request).
-            if (this.syncOpts.cryptoCallbacks) {
-                this.syncOpts.cryptoCallbacks.onSyncCompleted(syncEventData);
+            const cryptoCallbacks = this.cryptoCallbacks;
+            if (cryptoCallbacks) {
+                cryptoCallbacks.onSyncCompleted(syncEventData);
             }
 
             // keep emitting SYNCING -> SYNCING for clients who want to do bulk updates
@@ -941,6 +1079,7 @@ export class SyncApi {
 
     private doSyncRequest(syncOptions: ISyncOptions, syncToken: string | null): Promise<ISyncResponse> {
         const qps = this.getSyncParams(syncOptions, syncToken);
+        this.lastRequestFilter = qps.filter;
         return this.client.http.authedRequest<ISyncResponse>(Method.Get, "/sync", qps as any, undefined, {
             localTimeoutMs: qps.timeout + BUFFER_PERIOD_MS,
             abortSignal: this.abortController?.signal,
@@ -1009,6 +1148,29 @@ export class SyncApi {
      */
     public setPresence(presence?: SetPresence): void {
         this.presence = presence;
+    }
+
+    /**
+     * An incremental start uses the stored filter id without asking the server whether it still knows
+     * it (see {@link MatrixClient#getOrCreateFilter}). If the server rejects a filter id
+     * (Synapse: 400 `M_INVALID_PARAM` "No such filter"), forget the id, create the filter again and
+     * retry. Done once per sync loop; any further error goes the usual way ({@link SyncApi#onSyncError}).
+     * @returns true if the request should be retried with `syncOptions.filter`, which was updated.
+     */
+    private async recreateRejectedFilter(err: MatrixError, syncOptions: ISyncOptions): Promise<boolean> {
+        if (this.filterRecreated || !this.syncFilter || !this.running) return false;
+        const filterParam = this.lastRequestFilter;
+        if (!filterParam || filterParam.startsWith("{")) return false; // the failed request sent no filter id
+        if (err?.httpStatus !== 400 && err?.httpStatus !== 404) return false;
+        if (err.errcode !== "M_INVALID_PARAM" && err.errcode !== "M_NOT_FOUND") return false;
+
+        this.filterRecreated = true;
+        this.syncOpts.logger.warn(`/sync rejected filter ${filterParam}: creating the filter again`, err);
+        this.client.store.setFilterIdByName(getFilterName(this.client.credentials.userId!), undefined);
+        const { filterId } = await this.getFilter(this.syncFilter);
+        if (filterId === undefined) return false;
+        syncOptions.filter = filterId;
+        return true;
     }
 
     private async onSyncError(err: MatrixError): Promise<boolean> {
@@ -1198,7 +1360,7 @@ export class SyncApi {
         // absent `device_one_time_keys_count` would otherwise be taken to mean that there are no one-time keys on the
         // server, triggering a spurious key upload on every restart.
         if (!syncEventData.fromCache) {
-            await processSyncCryptoChanges(client, this.syncOpts.cryptoCallbacks, {
+            await processSyncCryptoChanges(client, this.cryptoCallbacks, {
                 toDeviceEvents,
                 deviceLists: data.device_lists,
                 // Per the spec, an absent `device_one_time_keys_count` means there are no one-time keys on the server.
@@ -1209,7 +1371,10 @@ export class SyncApi {
             });
         }
 
-        if (toDeviceEvents.length === 0) {
+        // A cached sync says nothing about to-device events on the server. The first /sync request is
+        // now sent before the cached sync is processed, so letting the cached sync answer this would
+        // undo the catching-up that request began.
+        if (toDeviceEvents.length === 0 && !syncEventData.fromCache) {
             // no more to-device events: we can stop polling with a short timeout.
             this.catchingUp = false;
         }
@@ -1414,10 +1579,11 @@ export class SyncApi {
                 // state event is processed, but before crypto is enabled, which then causes the
                 // crypto layer to complain.
 
-                if (this.syncOpts.cryptoCallbacks) {
+                const cryptoCallbacks = this.cryptoCallbacks;
+                if (cryptoCallbacks) {
                     for (const e of eventsFormingFinalState) {
                         if (e.isState() && e.getType() === EventType.RoomEncryption && e.getStateKey() === "") {
-                            await this.syncOpts.cryptoCallbacks.onCryptoEvent(room, e);
+                            await cryptoCallbacks.onCryptoEvent(room, e);
                         }
                     }
                 }

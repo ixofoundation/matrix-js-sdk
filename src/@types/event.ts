@@ -14,8 +14,6 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-import { type EitherAnd } from "matrix-events-sdk";
-
 import { NamespacedValue, UnstableValue } from "../NamespacedValue.ts";
 import {
     type PolicyRuleEventContent,
@@ -39,9 +37,8 @@ import {
     type SpaceParentEventContent,
 } from "./state_events.ts";
 import { type IGroupCallRoomMemberState, type IGroupCallRoomState } from "../webrtc/groupCall.ts";
-import { type MSC3089EventContent } from "../models/MSC3089Branch.ts";
 import { type M_BEACON, type M_BEACON_INFO, type MBeaconEventContent, type MBeaconInfoEventContent } from "./beacon.ts";
-import { type EmptyObject } from "./common.ts";
+import { type EitherAnd, type EmptyObject } from "./common.ts";
 import { type ReactionEventContent, type RoomMessageEventContent, type StickerEventContent } from "./events.ts";
 import {
     type MCallAnswer,
@@ -233,6 +230,17 @@ export const UNSTABLE_MSC3088_ENABLED = new UnstableValue("m.enabled", "org.matr
  * eventual removal.
  */
 export const UNSTABLE_MSC3089_TREE_SUBTYPE = new UnstableValue("m.data_tree", "org.matrix.msc3089.data_tree");
+
+/**
+ * Content of an [MSC3089](https://github.com/matrix-org/matrix-doc/pull/3089) branch state event.
+ * (ixo fork: moved here from the removed models/MSC3089Branch.ts; the file tree classes were removed.)
+ */
+export interface MSC3089EventContent {
+    active?: boolean;
+    name?: string;
+    locked?: boolean;
+    version?: number;
+}
 
 /**
  * Leaf type for an event in a [MSC3089](https://github.com/matrix-org/matrix-doc/pull/3089) space-room.

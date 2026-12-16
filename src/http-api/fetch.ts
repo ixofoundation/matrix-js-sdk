@@ -49,23 +49,12 @@ export class FetchHttpApi<O extends IHttpOpts> {
         }
         opts.useAuthorizationHeader = opts.useAuthorizationHeader ?? true;
 
-        // Token requests share this instance's abort controller, so that `abort()` aborts
-        // them along with any in-flight C-S API requests.
-        this.tokenManager = new TokenManager(opts, () => this.abortController.signal);
+        this.tokenManager = new TokenManager(opts);
     }
 
     public abort(): void {
         this.abortController.abort();
         this.abortController = new AbortController();
-    }
-
-    /**
-     * Attempt to revoke the current access and refresh tokens with the OAuth2 authorization server, e.g. as
-     * part of logging out an OAuth2-native session. Does nothing if `opts.oauth2ClientConfig` was not supplied.
-     * @throws when discovery of the auth server metadata, or revocation of either token, fails
-     */
-    public async revokeOAuthTokens(): Promise<void> {
-        return this.tokenManager.revokeTokens();
     }
 
     public fetch(resource: URL | string, options?: RequestInit): ReturnType<typeof globalThis.fetch> {

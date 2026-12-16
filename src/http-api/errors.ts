@@ -14,12 +14,32 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-import { type IMatrixApiError as IWidgetMatrixError } from "matrix-widget-api";
-
 import { type IUsageLimit } from "../@types/partials.ts";
 import { type MatrixEvent } from "../models/event.ts";
 import { NamespacedValue } from "../NamespacedValue.ts";
 import { hasRequiredStringProperty, isRecord } from "../@types/type-guards.ts";
+
+/**
+ * The format of errors returned by Matrix API requests made by a widget driver.
+ * Structurally identical to `IMatrixApiError` from `matrix-widget-api`, inlined so that the SDK
+ * does not depend on that package (ixo fork: the embedded widget client was removed).
+ */
+interface IWidgetMatrixError {
+    /** The HTTP status code of the associated request. */
+    http_status: number;
+    /** Any HTTP response headers that are relevant to the error. */
+    http_headers: {
+        [name: string]: string;
+    };
+    /** The URL of the failed request. */
+    url: string;
+    /** @see {@link https://spec.matrix.org/latest/client-server-api/#standard-error-response} */
+    response: {
+        errcode: string;
+        error: string;
+        [key: string]: unknown;
+    };
+}
 
 interface IErrorJson extends Partial<IUsageLimit> {
     [key: string]: any; // extensible

@@ -345,6 +345,9 @@ describe("NotificationService", function () {
             ["requires word boundaries in a message body", "content.body", "he", "the", false],
             ["accepts word boundaries in a message body", "content.body", "he", "the he!", true],
             ["does not substring-match a non-body property", "content.value", "foo", "prefix foo suffix", false],
+            ["matches a message body case-insensitively", "content.body", "HELLO", "well hello there", true],
+            ["matches a whole non-body property case-insensitively", "content.value", "f?o*", "FOObar", true],
+            ["does not let wildcards match a line feed", "content.value", "a*b", "a\nb", false],
         ])("%s", (_, key, pattern, value, expected) => {
             expect(matches(key, pattern, value)).toBe(expected);
         });
@@ -1085,27 +1088,5 @@ describe("rewriteDefaultRules", () => {
             ".m.rule.encrypted",
             ".im.vector.jitsi",
         ]);
-    });
-});
-
-describe("getPushRuleGlobRegex", () => {
-    it("should not confuse flags in cache", () => {
-        const pattern = "Test";
-        const regex1 = PushProcessor.getPushRuleGlobRegex(pattern, false, "i");
-        const regex2 = PushProcessor.getPushRuleGlobRegex(pattern, false, "g");
-        const regex3 = PushProcessor.getPushRuleGlobRegex(pattern, false, "i");
-
-        expect(regex1.flags).toBe("i");
-        expect(regex2.flags).toBe("g");
-
-        expect(regex1).not.toEqual(regex2);
-        expect(regex1).toEqual(regex3);
-    });
-
-    it("should not include word boundary in match", () => {
-        const pattern = "@room";
-        const regex = PushProcessor.getPushRuleGlobRegex(pattern, true);
-        const input = "Foo @room Bar";
-        expect(input.split(regex)).toEqual(["Foo ", "@room", " Bar"]);
     });
 });

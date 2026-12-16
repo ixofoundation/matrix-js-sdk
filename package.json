@@ -158,6 +158,7 @@
         "CONTRIBUTING.rst",
         "LICENSE",
         "README.md",
+        "IXO-FORK.md",
         "package.json",
         "release.sh"
     ],

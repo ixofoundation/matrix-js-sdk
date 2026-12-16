@@ -23,7 +23,7 @@ import { syncPromise } from "../../test-utils/test-utils";
 import { type AuthDict, createClient, DebugLogger, type MatrixClient } from "../../../src";
 import { mockInitialApiRequests, mockSetupCrossSigningRequests } from "../../test-utils/mockEndpoints";
 import encryptAESSecretStorageItem from "../../../src/utils/encryptAESSecretStorageItem.ts";
-import { type CryptoCallbacks, CrossSigningKey } from "../../../src/crypto-api";
+import { type CryptoCallbacks } from "../../../src/crypto-api";
 import { SECRET_STORAGE_ALGORITHM_V1_AES } from "../../../src/secret-storage";
 import { type ISyncResponder, SyncResponder } from "../../test-utils/SyncResponder";
 import { E2EKeyReceiver } from "../../test-utils/E2EKeyReceiver";
@@ -32,10 +32,8 @@ import {
     SELF_CROSS_SIGNING_PRIVATE_KEY_BASE64,
     SELF_CROSS_SIGNING_PUBLIC_KEY_BASE64,
     SIGNED_CROSS_SIGNING_KEYS_DATA,
-    SIGNED_TEST_DEVICE_DATA,
     USER_CROSS_SIGNING_PRIVATE_KEY_BASE64,
 } from "../../test-utils/crypto-test-data";
-import * as testData from "../../test-utils/crypto-test-data";
 import { E2EKeyResponder } from "../../test-utils/E2EKeyResponder";
 import { AccountDataAccumulator } from "../../test-utils/AccountDataAccumulator";
 import { CryptoEvent } from "../../../src/crypto-api";
@@ -401,84 +399,5 @@ describe("cross-signing", () => {
 
             expect(isCrossSigningReady).toBeFalsy();
         }, 10000);
-    });
-
-    describe("getCrossSigningKeyId", () => {
-        /**
-         * Intercept /keys/device_signing/upload request and return the cross signing keys
-         * https://spec.matrix.org/v1.7/client-server-api/#post_matrixclientv3keysdevice_signingupload
-         *
-         * @returns the cross signing keys
-         */
-        function awaitCrossSigningKeysUpload() {
-            return new Promise<any>((resolve) => {
-                fetchMock.modifyRoute("upload-cross-signing-keys", {
-                    response: (callLog) => {
-                        const content = JSON.parse(callLog.options.body as string);
-                        resolve(content);
-                        return {};
-                    },
-                });
-            });
-        }
-
-        it("should return the cross signing key id for each cross signing key", async () => {
-            mockSetupCrossSigningRequests();
-
-            // Intercept cross signing keys upload
-            const crossSigningKeysPromise = awaitCrossSigningKeysUpload();
-
-            // provide a UIA callback, so that the cross-signing keys are uploaded
-            const authDict = { type: "test" };
-            await bootstrapCrossSigning(authDict);
-            // Get the cross signing keys
-            const crossSigningKeys = await crossSigningKeysPromise;
-
-            const getPubKey = (crossSigningKey: any) => Object.values(crossSigningKey!.keys)[0];
-
-            const masterKeyId = await aliceClient.getCrypto()!.getCrossSigningKeyId();
-            expect(masterKeyId).toBe(getPubKey(crossSigningKeys.master_key));
-
-            const selfSigningKeyId = await aliceClient.getCrypto()!.getCrossSigningKeyId(CrossSigningKey.SelfSigning);
-            expect(selfSigningKeyId).toBe(getPubKey(crossSigningKeys.self_signing_key));
-
-            const userSigningKeyId = await aliceClient.getCrypto()!.getCrossSigningKeyId(CrossSigningKey.UserSigning);
-            expect(userSigningKeyId).toBe(getPubKey(crossSigningKeys.user_signing_key));
-        });
-    });
-
-    describe("crossSignDevice", () => {
-        beforeEach(async () => {
-            // make sure that there is another device which we can sign
-            e2eKeyResponder.addDeviceKeys(SIGNED_TEST_DEVICE_DATA);
-
-            // Complete initialsync, to get the outgoing requests going
-            mockInitialApiRequests(aliceClient.getHomeserverUrl());
-            syncResponder.sendOrQueueSyncResponse({ next_batch: 1 });
-            await aliceClient.startClient();
-            await syncPromise(aliceClient);
-
-            const devices = await aliceClient.getCrypto()!.getUserDeviceInfo([aliceClient.getSafeUserId()]);
-            expect(devices.get(aliceClient.getSafeUserId())!.has(testData.TEST_DEVICE_ID)).toBeTruthy();
-        });
-
-        it("fails for an unknown device", async () => {
-            await expect(aliceClient.getCrypto()!.crossSignDevice("unknown")).rejects.toThrow("Unknown device");
-        });
-
-        it("cross-signs the device", async () => {
-            mockSetupCrossSigningRequests();
-            await aliceClient.getCrypto()!.bootstrapCrossSigning({});
-
-            fetchMock.mockClear();
-            await aliceClient.getCrypto()!.crossSignDevice(testData.TEST_DEVICE_ID);
-
-            // check that a sig for the device was uploaded
-            const calls = fetchMock.callHistory.calls("upload-sigs");
-            expect(calls.length).toEqual(1);
-            const body = JSON.parse(calls[0].options.body as string);
-            const deviceSig = body[aliceClient.getSafeUserId()][testData.TEST_DEVICE_ID];
-            expect(deviceSig).toHaveProperty("signatures");
-        });
     });
 });

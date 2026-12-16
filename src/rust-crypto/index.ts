@@ -22,11 +22,7 @@ import { type IHttpOpts, type MatrixHttpApi } from "../http-api/index.ts";
 import { type ServerSideSecretStorage } from "../secret-storage.ts";
 import { type Logger } from "../logger.ts";
 import { type CryptoStore, MigrationState } from "../crypto/store/base.ts";
-import {
-    migrateFromLegacyCrypto,
-    migrateLegacyLocalTrustIfNeeded,
-    migrateRoomSettingsFromLegacyCrypto,
-} from "./libolm_migration.ts";
+import type * as LibolmMigration from "./libolm_migration.ts";
 import { type CryptoCallbacks } from "../crypto-api/index.ts";
 
 /**
@@ -160,16 +156,24 @@ export async function initRustCrypto(args: InitRustCryptoArgs): Promise<RustCryp
         storeHandle = await StoreHandle.open(null, null, logger);
     }
 
-    if (args.legacyCryptoStore) {
+    // IXO fork: the libolm migration code is loaded only when a legacy crypto store that contains data was passed.
+    // Every migration step starts by checking `containsData()` and does nothing without data, so sessions that
+    // never used libolm skip the download and behave as before.
+    const legacyMigration =
+        args.legacyCryptoStore && (await args.legacyCryptoStore.containsData())
+            ? await import("./libolm_migration.ts")
+            : undefined;
+
+    if (args.legacyCryptoStore && legacyMigration) {
         // We have a legacy crypto store, which we may need to migrate from.
-        await migrateFromLegacyCrypto({
+        await legacyMigration.migrateFromLegacyCrypto({
             legacyStore: args.legacyCryptoStore,
             storeHandle,
             ...args,
         });
     }
 
-    const rustCrypto = await initOlmMachine(args, storeHandle);
+    const rustCrypto = await initOlmMachine(args, storeHandle, legacyMigration);
 
     storeHandle.free();
 
@@ -192,6 +196,7 @@ async function initOlmMachine(
         x509Validity,
     }: InitRustCryptoArgs,
     storeHandle: StoreHandle,
+    legacyMigration: typeof LibolmMigration | undefined,
 ): Promise<RustCrypto> {
     logger.debug("Init OlmMachine");
 
@@ -206,8 +211,8 @@ async function initOlmMachine(
     );
 
     // A final migration step, now that we have an OlmMachine.
-    if (legacyCryptoStore) {
-        await migrateRoomSettingsFromLegacyCrypto({
+    if (legacyCryptoStore && legacyMigration) {
+        await legacyMigration.migrateRoomSettingsFromLegacyCrypto({
             logger,
             legacyStore: legacyCryptoStore,
             olmMachine,
@@ -261,7 +266,7 @@ async function initOlmMachine(
     // XXX: find a less hacky way to do this.
     await olmMachine.outgoingRequests();
 
-    if (legacyCryptoStore && (await legacyCryptoStore.containsData())) {
+    if (legacyCryptoStore && legacyMigration && (await legacyCryptoStore.containsData())) {
         const migrationState = await legacyCryptoStore.getMigrationState();
         if (migrationState < MigrationState.INITIAL_OWN_KEY_QUERY_DONE) {
             logger.debug(`Performing initial key query after migration`);
@@ -284,7 +289,7 @@ async function initOlmMachine(
             // That means that after migration the session could revert to unverified.
             // In order to avoid asking the users to re-verify their sessions, we need to migrate the legacy local trust
             // (if the legacy session was already verified) to the new session.
-            await migrateLegacyLocalTrustIfNeeded({ legacyCryptoStore, rustCrypto, logger });
+            await legacyMigration.migrateLegacyLocalTrustIfNeeded({ legacyCryptoStore, rustCrypto, logger });
 
             await legacyCryptoStore.setMigrationState(MigrationState.INITIAL_OWN_KEY_QUERY_DONE);
         }

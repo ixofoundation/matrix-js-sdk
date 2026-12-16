@@ -92,7 +92,12 @@ for (let i = 0; i < live.length;) {
 }
 const packed = records.join("\n");
 
-const literal = packed.replace(/[\\`]|\$\{/g, (m) => "\\" + m);
+// Invisible, bidi-control and unusual space characters are written as `\u` escapes, so the source shows them and an
+// editor cannot reorder the line (spec/unit/source-hygiene.spec.ts checks this for all of src/).
+const invisible = /(?![ \t\n\r])[\p{Default_Ignorable_Code_Point}\p{Zs}\p{Zl}\p{Zp}\p{Cc}\u2800]/gu;
+const literal = packed
+    .replace(/[\\`]|\$\{/g, (m) => "\\" + m)
+    .replace(invisible, (c) => `\\u{${c.codePointAt(0)!.toString(16).toUpperCase()}}`);
 const out = `/*
 Copyright 2026 The Matrix.org Foundation C.I.C.
 

@@ -19,7 +19,7 @@ limitations under the License.
  */
 
 import fetchMock from "@fetch-mock/vitest";
-import { type MockedObject, type Mocked, type MockInstance } from "vitest";
+import { type Mocked, type MockInstance } from "vitest";
 
 import { logger } from "../../src/logger";
 import {
@@ -33,12 +33,10 @@ import {
 import { Filter } from "../../src/filter";
 import { EventType, MsgType, RelationType } from "../../src/@types/event";
 import { EventStatus, MatrixEvent } from "../../src/models/event";
+import { FeatureSupport, Thread, THREAD_RELATION_TYPE } from "../../src/models/thread";
 import { type ISendEventResponse } from "../../src/@types/requests";
-import { ReceiptType } from "../../src/@types/read_receipts";
 import * as testUtils from "../test-utils/test-utils";
 import { flushPromises } from "../test-utils/flushPromises";
-import { makeBeaconInfoContent } from "../../src/content-helpers";
-import { M_BEACON_INFO } from "../../src/@types/beacon";
 import {
     AutoDiscovery,
     ClientPrefix,
@@ -62,23 +60,15 @@ import {
     UpdateDelayedEventAction,
 } from "../../src";
 import { supportsMatrixCall } from "../../src/webrtc/call";
-import { makeBeaconEvent } from "../test-utils/beacon";
 import { type QueryDict } from "../../src/utils";
 import { type SyncState } from "../../src/sync";
 import { StubStore } from "../../src/store/stub";
-import { type ServerSideSecretStorageImpl } from "../../src/secret-storage";
 import { KnownMembership } from "../../src/@types/membership";
 import { type RoomMessageEventContent } from "../../src/@types/events";
 import { type CryptoBackend } from "../../src/common-crypto/CryptoBackend";
 import { SyncResponder } from "../test-utils/SyncResponder.ts";
 import { mockInitialApiRequests } from "../test-utils/mockEndpoints.ts";
-import {
-    type LivekitDelegateDelayedLeaveRequest,
-    type LivekitGetTokenRequest,
-    type LivekitGetTokenResponse,
-    type Transport,
-} from "../../src/matrixrtc/index.ts";
-import { type IStore } from "../../src/store/index.ts";
+import { type Transport } from "../../src/matrixrtc/index.ts";
 
 vi.useFakeTimers();
 
@@ -162,7 +152,6 @@ describe("convertQueryDictToMap", () => {
 describe("MatrixClient", function () {
     const userId = "@alice:bar";
     const identityServerUrl = "https://identity.server";
-    const identityServerDomain = "identity.server";
 
     /**
      * @deprecated this is hard to use correctly; better to create a regular client with {@link createClient}
@@ -322,7 +311,7 @@ describe("MatrixClient", function () {
             ...opts,
         });
         // FIXME: We shouldn't be yanking http like this.
-        client.http = (["authedRequest", "request", "uploadContent", "idServerRequest"] as const).reduce((r, k) => {
+        client.http = (["authedRequest", "request", "uploadContent"] as const).reduce((r, k) => {
             r[k] = vi.fn();
             return r;
         }, {} as MatrixHttpApi<any>);
@@ -1001,39 +990,6 @@ describe("MatrixClient", function () {
             unstableFeatures["org.matrix.msc4140"] = true;
         });
 
-        it("throws when unsupported by server", async () => {
-            unstableFeatures["org.matrix.msc4140"] = false;
-            const errorMessage = "Server does not support";
-
-            await expect(
-                client._unstable_sendDelayedEvent(
-                    roomId,
-                    delayMs,
-                    null,
-                    EventType.RoomMessage,
-                    { ...content },
-                    client.makeTxnId(),
-                ),
-            ).rejects.toThrow(errorMessage);
-
-            await expect(
-                client._unstable_sendDelayedStateEvent(roomId, delayMs, EventType.RoomTopic, {
-                    topic: "topic",
-                }),
-            ).rejects.toThrow(errorMessage);
-
-            await expect(client._unstable_getDelayedEvents()).rejects.toThrow(errorMessage);
-            await expect(client._unstable_getDelayedEvent("anyDelayId")).rejects.toThrow(errorMessage);
-
-            await expect(
-                client._unstable_updateDelayedEvent("anyDelayId", UpdateDelayedEventAction.Send),
-            ).rejects.toThrow(errorMessage);
-
-            await expect(client._unstable_cancelScheduledDelayedEvent("anyDelayId")).rejects.toThrow(errorMessage);
-            await expect(client._unstable_restartScheduledDelayedEvent("anyDelayId")).rejects.toThrow(errorMessage);
-            await expect(client._unstable_sendScheduledDelayedEvent("anyDelayId")).rejects.toThrow(errorMessage);
-        });
-
         // eslint-disable-next-line @vitest/expect-expect
         it.each([delayMs, delayOpts])("can send a delayed message event", async (delayMsOrOpts) => {
             const txnId = client.makeTxnId();
@@ -1529,45 +1485,6 @@ describe("MatrixClient", function () {
             });
         });
 
-        describe("lookups", () => {
-            const statuses = [undefined, "scheduled" as const, "finalised" as const];
-            const delayIds = [undefined, "dxyz", ["d123"], ["d456", "d789"]];
-            const inputs = statuses.flatMap((status) =>
-                delayIds.map((delayId) => [status, delayId] as [(typeof statuses)[0], (typeof delayIds)[0]]),
-            );
-            // eslint-disable-next-line @vitest/expect-expect
-            it.each(inputs)("can look up delayed events (status = %s, delayId = %s)", async (status, delayId) => {
-                httpLookups = [
-                    {
-                        method: "GET",
-                        prefix: unstableMSC4140Prefix,
-                        path: "/delayed_events",
-                        expectQueryParams: {
-                            status,
-                            delay_id: delayId,
-                        },
-                        data: [],
-                    },
-                ];
-
-                await client._unstable_getDelayedEvents(status, delayId);
-            });
-
-            // eslint-disable-next-line @vitest/expect-expect
-            it("can look up a single delayed event", async () => {
-                const delayId = "id";
-                httpLookups = [
-                    {
-                        method: "GET",
-                        prefix: unstableMSC4140Prefix,
-                        path: `/delayed_events/${encodeURIComponent(delayId)}`,
-                    },
-                ];
-
-                await client._unstable_getDelayedEvent(delayId);
-            });
-        });
-
         // eslint-disable-next-line @vitest/expect-expect
         it.each([UpdateDelayedEventAction.Cancel, UpdateDelayedEventAction.Restart, UpdateDelayedEventAction.Send])(
             "can %s scheduled delayed events (action in request body)",
@@ -1617,304 +1534,6 @@ describe("MatrixClient", function () {
                 await client._unstable_updateDelayedEvent(delayId, action);
             },
         );
-
-        // eslint-disable-next-line @vitest/expect-expect
-        it("can cancel scheduled delayed events (action in request path)", async () => {
-            const delayId = "id";
-            httpLookups = [
-                {
-                    method: "POST",
-                    prefix: unstableMSC4140Prefix,
-                    path: `/delayed_events/${encodeURIComponent(delayId)}/cancel`,
-                },
-            ];
-
-            await client._unstable_cancelScheduledDelayedEvent(delayId);
-        });
-
-        // eslint-disable-next-line @vitest/expect-expect
-        it("can restart scheduled delayed events (action in request path)", async () => {
-            const delayId = "id";
-            httpLookups = [
-                {
-                    method: "POST",
-                    prefix: unstableMSC4140Prefix,
-                    path: `/delayed_events/${encodeURIComponent(delayId)}/restart`,
-                },
-            ];
-
-            await client._unstable_restartScheduledDelayedEvent(delayId);
-        });
-
-        // eslint-disable-next-line @vitest/expect-expect
-        it("can send scheduled delayed events (action in request path)", async () => {
-            const delayId = "id";
-            httpLookups = [
-                {
-                    method: "POST",
-                    prefix: unstableMSC4140Prefix,
-                    path: `/delayed_events/${encodeURIComponent(delayId)}/send`,
-                },
-            ];
-
-            await client._unstable_sendScheduledDelayedEvent(delayId);
-        });
-
-        it("can cancel scheduled delayed events (action in request path fallback when unsupported)", async () => {
-            const delayId = "id";
-            httpLookups = [
-                {
-                    method: "POST",
-                    prefix: unstableMSC4140Prefix,
-                    path: `/delayed_events/${encodeURIComponent(delayId)}/cancel`,
-                    error: {
-                        httpStatus: 400,
-                        errcode: "M_UNRECOGNIZED",
-                    },
-                },
-                {
-                    method: "POST",
-                    prefix: unstableMSC4140Prefix,
-                    path: `/delayed_events/${encodeURIComponent(delayId)}`,
-                    data: {
-                        action: UpdateDelayedEventAction.Cancel,
-                    },
-                },
-            ];
-
-            await client._unstable_cancelScheduledDelayedEvent(delayId);
-            expect(httpLookups).toHaveLength(0);
-        });
-
-        it("can restart scheduled delayed events (action in request path fallback when unsupported)", async () => {
-            const delayId = "id";
-            httpLookups = [
-                {
-                    method: "POST",
-                    prefix: unstableMSC4140Prefix,
-                    path: `/delayed_events/${encodeURIComponent(delayId)}/restart`,
-                    error: {
-                        httpStatus: 400,
-                        errcode: "M_UNRECOGNIZED",
-                    },
-                },
-                {
-                    method: "POST",
-                    prefix: unstableMSC4140Prefix,
-                    path: `/delayed_events/${encodeURIComponent(delayId)}`,
-                    data: {
-                        action: UpdateDelayedEventAction.Restart,
-                    },
-                },
-            ];
-
-            await client._unstable_restartScheduledDelayedEvent(delayId);
-            expect(httpLookups).toHaveLength(0);
-        });
-
-        it("can send scheduled delayed events (action in request path fallback when unsupported)", async () => {
-            const delayId = "id";
-            httpLookups = [
-                {
-                    method: "POST",
-                    prefix: unstableMSC4140Prefix,
-                    path: `/delayed_events/${encodeURIComponent(delayId)}/send`,
-                    error: {
-                        httpStatus: 400,
-                        errcode: "M_UNRECOGNIZED",
-                    },
-                },
-                {
-                    method: "POST",
-                    prefix: unstableMSC4140Prefix,
-                    path: `/delayed_events/${encodeURIComponent(delayId)}`,
-                    data: {
-                        action: UpdateDelayedEventAction.Send,
-                    },
-                },
-            ];
-
-            await client._unstable_sendScheduledDelayedEvent(delayId);
-            expect(httpLookups).toHaveLength(0);
-        });
-    });
-
-    describe("extended profiles", () => {
-        const unstableMSC4133Prefix = `${ClientPrefix.Unstable}/uk.tcpip.msc4133`;
-        const userId = "@profile_user:example.org";
-
-        beforeEach(() => {
-            unstableFeatures["uk.tcpip.msc4133"] = true;
-        });
-
-        it("throws when unsupported by server", async () => {
-            unstableFeatures["uk.tcpip.msc4133"] = false;
-            const errorMessage = "Server does not support extended profiles";
-
-            await expect(client.doesServerSupportExtendedProfiles()).resolves.toEqual(false);
-
-            await expect(client.getExtendedProfile(userId)).rejects.toThrow(errorMessage);
-            await expect(client.getExtendedProfileProperty(userId, "test_key")).rejects.toThrow(errorMessage);
-            await expect(client.setExtendedProfileProperty("test_key", "foo")).rejects.toThrow(errorMessage);
-            await expect(client.deleteExtendedProfileProperty("test_key")).rejects.toThrow(errorMessage);
-            await expect(client.patchExtendedProfile({ test_key: "foo" })).rejects.toThrow(errorMessage);
-            await expect(client.setExtendedProfile({ test_key: "foo" })).rejects.toThrow(errorMessage);
-        });
-
-        it("can fetch a extended user profile", async () => {
-            const testProfile = {
-                test_key: "foo",
-            };
-            httpLookups = [
-                {
-                    method: "GET",
-                    prefix: unstableMSC4133Prefix,
-                    path: "/profile/" + encodeURIComponent(userId),
-                    data: testProfile,
-                },
-            ];
-            await expect(client.getExtendedProfile(userId)).resolves.toEqual(testProfile);
-            expect(httpLookups).toHaveLength(0);
-        });
-
-        it("can fetch a property from a extended user profile", async () => {
-            const testProfile = {
-                test_key: "foo",
-            };
-            httpLookups = [
-                {
-                    method: "GET",
-                    prefix: unstableMSC4133Prefix,
-                    path: "/profile/" + encodeURIComponent(userId) + "/test_key",
-                    data: testProfile,
-                },
-            ];
-            await expect(client.getExtendedProfileProperty(userId, "test_key")).resolves.toEqual("foo");
-            expect(httpLookups).toHaveLength(0);
-        });
-
-        it("can fetch a property from an extended user profile with a cached profile", async () => {
-            const testProfile = {
-                test_key: "foo",
-            };
-            (client.store as MockedObject<IStore>).getUserProfile.mockImplementation(async (requestedUserId) => {
-                expect(requestedUserId).toEqual(userId);
-                return testProfile;
-            });
-            await expect(client.getExtendedProfileProperty(userId, "test_key")).resolves.toEqual("foo");
-        });
-
-        it("resolves to undefined if the property is not set on the extended profile", async () => {
-            httpLookups = [
-                {
-                    method: "GET",
-                    prefix: unstableMSC4133Prefix,
-                    path: "/profile/" + encodeURIComponent(userId) + "/test_key",
-                    error: { errcode: "M_NOT_FOUND", httpStatus: 404 },
-                },
-            ];
-            await expect(client.getExtendedProfileProperty(userId, "test_key")).resolves.toBeUndefined();
-            expect(httpLookups).toHaveLength(0);
-        });
-
-        it("rethrows other errors when fetching a property from an extended profile", async () => {
-            httpLookups = [
-                {
-                    method: "GET",
-                    prefix: unstableMSC4133Prefix,
-                    path: "/profile/" + encodeURIComponent(userId) + "/test_key",
-                    error: { errcode: "M_FORBIDDEN", httpStatus: 403 },
-                },
-            ];
-            await expect(client.getExtendedProfileProperty(userId, "test_key")).rejects.toThrow(MatrixError);
-            expect(httpLookups).toHaveLength(0);
-        });
-
-        it("preserves previously cached keys when writing through the profile cache", async () => {
-            const storedProfile = { other_key: "bar" };
-            const testProfile = { test_key: "foo" };
-            (client.store as MockedObject<IStore>).getUserProfile.mockImplementation(async (requestedUserId) => {
-                expect(requestedUserId).toEqual(userId);
-                return storedProfile;
-            });
-            httpLookups = [
-                {
-                    method: "GET",
-                    prefix: unstableMSC4133Prefix,
-                    path: "/profile/" + encodeURIComponent(userId) + "/test_key",
-                    data: testProfile,
-                },
-            ];
-
-            await expect(client.getExtendedProfileProperty(userId, "test_key")).resolves.toEqual("foo");
-
-            expect(client.store.storeUserProfiles).toHaveBeenCalledWith(
-                new Map([[userId, { ...storedProfile, ...testProfile }]]),
-            );
-        });
-
-        it("can set a property in our extended profile", async () => {
-            httpLookups = [
-                {
-                    method: "PUT",
-                    prefix: unstableMSC4133Prefix,
-                    path: "/profile/" + encodeURIComponent(client.credentials.userId!) + "/test_key",
-                    expectBody: {
-                        test_key: "foo",
-                    },
-                },
-            ];
-            await expect(client.setExtendedProfileProperty("test_key", "foo")).resolves.toEqual(undefined);
-            expect(httpLookups).toHaveLength(0);
-        });
-
-        it("can delete a property in our extended profile", async () => {
-            httpLookups = [
-                {
-                    method: "DELETE",
-                    prefix: unstableMSC4133Prefix,
-                    path: "/profile/" + encodeURIComponent(client.credentials.userId!) + "/test_key",
-                },
-            ];
-            await expect(client.deleteExtendedProfileProperty("test_key")).resolves.toEqual(undefined);
-            expect(httpLookups).toHaveLength(0);
-        });
-
-        it("can patch our extended profile", async () => {
-            const testProfile = {
-                test_key: "foo",
-            };
-            const patchedProfile = {
-                existing: "key",
-                test_key: "foo",
-            };
-            httpLookups = [
-                {
-                    method: "PATCH",
-                    prefix: unstableMSC4133Prefix,
-                    path: "/profile/" + encodeURIComponent(client.credentials.userId!),
-                    data: patchedProfile,
-                    expectBody: testProfile,
-                },
-            ];
-            await expect(client.patchExtendedProfile(testProfile)).resolves.toEqual(patchedProfile);
-        });
-
-        it("can replace our extended profile", async () => {
-            const testProfile = {
-                test_key: "foo",
-            };
-            httpLookups = [
-                {
-                    method: "PUT",
-                    prefix: unstableMSC4133Prefix,
-                    path: "/profile/" + encodeURIComponent(client.credentials.userId!),
-                    data: testProfile,
-                    expectBody: testProfile,
-                },
-            ];
-            await expect(client.setExtendedProfile(testProfile)).resolves.toEqual(undefined);
-        });
     });
 
     it("should not POST /filter if a matching filter already exists", async function () {
@@ -2292,27 +1911,6 @@ describe("MatrixClient", function () {
         });
     });
 
-    describe("inviteByEmail", function () {
-        const roomId = "!foo:bar";
-
-        it("should send an invite HTTP POST", function () {
-            httpLookups = [
-                {
-                    method: "POST",
-                    path: "/rooms/!foo%3Abar/invite",
-                    data: {},
-                    expectBody: {
-                        id_server: identityServerDomain,
-                        medium: "email",
-                        address: "alice@gmail.com",
-                    },
-                },
-            ];
-            client.inviteByEmail(roomId, "alice@gmail.com");
-            expect(httpLookups.length).toEqual(0);
-        });
-    });
-
     describe("guest rooms", function () {
         it("should only do /sync calls (without filter/pushrules)", async function () {
             httpLookups = []; // no /pushrules or /filter
@@ -2327,23 +1925,6 @@ describe("MatrixClient", function () {
         });
 
         it.skip("should be able to peek into a room using peekInRoom", function () {});
-    });
-
-    describe("getPresence", function () {
-        it("should send a presence HTTP GET", function () {
-            httpLookups = [
-                {
-                    method: "GET",
-                    path: `/presence/${encodeURIComponent(userId)}/status`,
-                    data: {
-                        presence: "unavailable",
-                        last_active_ago: 420845,
-                    },
-                },
-            ];
-            client.getPresence(userId);
-            expect(httpLookups.length).toEqual(0);
-        });
     });
 
     describe("redactEvent", () => {
@@ -2583,6 +2164,11 @@ describe("MatrixClient", function () {
         it("partitions root events to room timeline and thread timeline", () => {
             const supportsThreads = client.supportsThreads;
             client.supportsThreads = () => true;
+            // IXO fork: set explicitly. This used to come from the previous test's start-up probe, which found stable threads
+            // through the unstable `msc3440.stable` flag that the fork no longer probes (the fixture advertises only v1.1).
+            // (Earlier non-stable results latch the unstable relation name globally, so undo that too.)
+            Thread.setServerSideSupport(FeatureSupport.Stable);
+            THREAD_RELATION_TYPE.setPreferUnstable(false);
             const room = new Room("!room1:matrix.org", client, userId);
 
             const rootEvent = new MatrixEvent({
@@ -2611,106 +2197,6 @@ describe("MatrixClient", function () {
 
             // Restore method
             client.supportsThreads = supportsThreads;
-        });
-    });
-
-    describe("read-markers and read-receipts", () => {
-        it("setRoomReadMarkers", () => {
-            client.setRoomReadMarkersHttpRequest = vi.fn();
-            const room = {
-                hasPendingEvent: vi.fn().mockReturnValue(false),
-                addLocalEchoReceipt: vi.fn(),
-            } as unknown as Room;
-            const rrEvent = new MatrixEvent({ event_id: "read_event_id" });
-            const rpEvent = new MatrixEvent({ event_id: "read_private_event_id" });
-            client.getRoom = () => room;
-
-            client.setRoomReadMarkers("room_id", "read_marker_event_id", rrEvent, rpEvent);
-
-            expect(client.setRoomReadMarkersHttpRequest).toHaveBeenCalledWith(
-                "room_id",
-                "read_marker_event_id",
-                "read_event_id",
-                "read_private_event_id",
-            );
-            expect(room.addLocalEchoReceipt).toHaveBeenCalledTimes(2);
-            expect(room.addLocalEchoReceipt).toHaveBeenNthCalledWith(
-                1,
-                client.credentials.userId,
-                rrEvent,
-                ReceiptType.Read,
-            );
-            expect(room.addLocalEchoReceipt).toHaveBeenNthCalledWith(
-                2,
-                client.credentials.userId,
-                rpEvent,
-                ReceiptType.ReadPrivate,
-            );
-        });
-    });
-
-    describe("beacons", () => {
-        const roomId = "!room:server.org";
-        const content = makeBeaconInfoContent(100, true);
-
-        beforeEach(() => {
-            vi.mocked(client.http.authedRequest).mockClear().mockResolvedValue({});
-        });
-
-        it("creates new beacon info", async () => {
-            await client.unstable_createLiveBeacon(roomId, content);
-
-            // event type combined
-            const expectedEventType = M_BEACON_INFO.name;
-            const [method, path, queryParams, requestContent] = vi.mocked(client.http.authedRequest).mock.calls[0];
-            expect(method).toBe("PUT");
-            expect(path).toEqual(
-                `/rooms/${encodeURIComponent(roomId)}/state/` +
-                    `${encodeURIComponent(expectedEventType)}/${encodeURIComponent(userId)}`,
-            );
-            expect(queryParams).toBeFalsy();
-            expect(requestContent).toEqual(content);
-        });
-
-        it("updates beacon info with specific event type", async () => {
-            await client.unstable_setLiveBeacon(roomId, content);
-
-            // event type combined
-            const [, path, , requestContent] = vi.mocked(client.http.authedRequest).mock.calls[0];
-            expect(path).toEqual(
-                `/rooms/${encodeURIComponent(roomId)}/state/` +
-                    `${encodeURIComponent(M_BEACON_INFO.name)}/${encodeURIComponent(userId)}`,
-            );
-            expect(requestContent).toEqual(content);
-        });
-
-        describe("processBeaconEvents()", () => {
-            it("does nothing when events is falsy", () => {
-                const room = new Room(roomId, client, userId);
-                const roomStateProcessSpy = vi.spyOn(room.currentState, "processBeaconEvents");
-
-                client.processBeaconEvents(room, undefined);
-                expect(roomStateProcessSpy).not.toHaveBeenCalled();
-            });
-
-            it("does nothing when events is of length 0", () => {
-                const room = new Room(roomId, client, userId);
-                const roomStateProcessSpy = vi.spyOn(room.currentState, "processBeaconEvents");
-
-                client.processBeaconEvents(room, []);
-                expect(roomStateProcessSpy).not.toHaveBeenCalled();
-            });
-
-            it("calls room states processBeaconEvents with events", () => {
-                const room = new Room(roomId, client, userId);
-                const roomStateProcessSpy = vi.spyOn(room.currentState, "processBeaconEvents");
-
-                const messageEvent = testUtils.mkMessage({ room: roomId, user: userId, event: true });
-                const beaconEvent = makeBeaconEvent(userId);
-
-                client.processBeaconEvents(room, [messageEvent, beaconEvent]);
-                expect(roomStateProcessSpy).toHaveBeenCalledWith([messageEvent, beaconEvent], client);
-            });
         });
     });
 
@@ -3348,274 +2834,6 @@ describe("MatrixClient", function () {
                 expect(rooms).toContain(room2);
             });
         });
-
-        describe("getRoomUpgradeHistory", () => {
-            /**
-             * Create a chain of room history with create events and tombstones.
-             *
-             * @param creates include create events (default=true)
-             * @param tombstones include tomstone events (default=true)
-             * @returns 4 rooms chained together with tombstones and create
-             *          events, in order from oldest to latest.
-             */
-            function createRoomHistory(creates = true, tombstones = true): [Room, Room, Room, Room] {
-                const room1 = new Room("room1", client, "@carol:alexandria.example.com");
-                const room2 = new Room("room2", client, "@daryl:alexandria.example.com");
-                const room3 = new Room("room3", client, "@rick:helicopter.example.com");
-                const room4 = new Room("room4", client, "@michonne:hawthorne.example.com");
-
-                if (creates) {
-                    room2.addLiveEvents([roomCreateEvent(room2.roomId, room1.roomId)], { addToState: true });
-                    room3.addLiveEvents([roomCreateEvent(room3.roomId, room2.roomId)], { addToState: true });
-                    room4.addLiveEvents([roomCreateEvent(room4.roomId, room3.roomId)], { addToState: true });
-                }
-
-                if (tombstones) {
-                    room1.addLiveEvents([tombstoneEvent(room2.roomId, room1.roomId)], { addToState: true });
-                    room2.addLiveEvents([tombstoneEvent(room3.roomId, room2.roomId)], { addToState: true });
-                    room3.addLiveEvents([tombstoneEvent(room4.roomId, room3.roomId)], { addToState: true });
-                }
-
-                vi.mocked(store.getRoom).mockImplementation((roomId: string) => {
-                    return { room1, room2, room3, room4 }[roomId] || null;
-                });
-
-                return [room1, room2, room3, room4];
-            }
-
-            /**
-             * Creates 2 alternate chains of room history: one using create
-             * events, and one using MSC2946 predecessor+tombstone events.
-             *
-             * Using create, history looks like:
-             * room1->room2->room3->room4 (but note we do not create tombstones)
-             *
-             * Using predecessor+tombstone, history looks like:
-             * dynRoom1->dynRoom2->room3->dynRoom4->dynRoom4
-             *
-             * @returns [room1, room2, room3, room4, dynRoom1, dynRoom2,
-             *          dynRoom4, dynRoom5].
-             */
-            function createDynamicRoomHistory(): [Room, Room, Room, Room, Room, Room, Room, Room] {
-                // Don't create tombstones for the old versions - we generally
-                // expect only one tombstone in a room, and we are confused by
-                // anything else.
-                const creates = true;
-                const tombstones = false;
-                const [room1, room2, room3, room4] = createRoomHistory(creates, tombstones);
-                const dynRoom1 = new Room("dynRoom1", client, "@rick:grimes.example.com");
-                const dynRoom2 = new Room("dynRoom2", client, "@rick:grimes.example.com");
-                const dynRoom4 = new Room("dynRoom4", client, "@rick:grimes.example.com");
-                const dynRoom5 = new Room("dynRoom5", client, "@rick:grimes.example.com");
-
-                dynRoom1.addLiveEvents([tombstoneEvent(dynRoom2.roomId, dynRoom1.roomId)], { addToState: true });
-                dynRoom2.addLiveEvents([predecessorEvent(dynRoom2.roomId, dynRoom1.roomId)], { addToState: true });
-
-                dynRoom2.addLiveEvents([tombstoneEvent(room3.roomId, dynRoom2.roomId)], { addToState: true });
-                room3.addLiveEvents([predecessorEvent(room3.roomId, dynRoom2.roomId)], { addToState: true });
-
-                room3.addLiveEvents([tombstoneEvent(dynRoom4.roomId, room3.roomId)], { addToState: true });
-                dynRoom4.addLiveEvents([predecessorEvent(dynRoom4.roomId, room3.roomId)], { addToState: true });
-
-                dynRoom4.addLiveEvents([tombstoneEvent(dynRoom5.roomId, dynRoom4.roomId)], { addToState: true });
-                dynRoom5.addLiveEvents([predecessorEvent(dynRoom5.roomId, dynRoom4.roomId)], { addToState: true });
-
-                vi.mocked(store.getRoom)
-                    .mockClear()
-                    .mockImplementation((roomId: string) => {
-                        return { room1, room2, room3, room4, dynRoom1, dynRoom2, dynRoom4, dynRoom5 }[roomId] || null;
-                    });
-
-                return [room1, room2, room3, room4, dynRoom1, dynRoom2, dynRoom4, dynRoom5];
-            }
-
-            it("Returns an empty list if room does not exist", () => {
-                const history = client.getRoomUpgradeHistory("roomthatdoesnotexist");
-                expect(history).toHaveLength(0);
-            });
-
-            it("Returns just this room if there is no predecessor", () => {
-                const mainRoom = new Room("mainRoom", client, "@carol:alexandria.example.com");
-                vi.mocked(store.getRoom).mockReturnValue(mainRoom);
-                const history = client.getRoomUpgradeHistory(mainRoom.roomId);
-                expect(history).toEqual([mainRoom]);
-            });
-
-            it("Returns the predecessors of this room", () => {
-                const [room1, room2, room3, room4] = createRoomHistory();
-                const history = client.getRoomUpgradeHistory(room4.roomId);
-                expect(history.map((room) => room.roomId)).toEqual([
-                    room1.roomId,
-                    room2.roomId,
-                    room3.roomId,
-                    room4.roomId,
-                ]);
-            });
-
-            it("Returns the predecessors of this room (with verify links)", () => {
-                const [room1, room2, room3, room4] = createRoomHistory();
-                const verifyLinks = true;
-                const history = client.getRoomUpgradeHistory(room4.roomId, verifyLinks);
-                expect(history.map((room) => room.roomId)).toEqual([
-                    room1.roomId,
-                    room2.roomId,
-                    room3.roomId,
-                    room4.roomId,
-                ]);
-            });
-
-            it("With verify links, rejects predecessors that don't point forwards", () => {
-                // Given successors point back with create events, but
-                // predecessors do not point forwards with tombstones
-                const [, , , room4] = createRoomHistory(true, false);
-
-                // When I ask for history with verifyLinks on
-                const verifyLinks = true;
-                const history = client.getRoomUpgradeHistory(room4.roomId, verifyLinks);
-
-                // Then the predecessors are not included in the history
-                expect(history.map((room) => room.roomId)).toEqual([room4.roomId]);
-            });
-
-            it("Without verify links, includes predecessors that don't point forwards", () => {
-                // Given successors point back with create events, but
-                // predecessors do not point forwards with tombstones
-                const [room1, room2, room3, room4] = createRoomHistory(true, false);
-
-                // When I ask for history with verifyLinks off
-                const verifyLinks = false;
-                const history = client.getRoomUpgradeHistory(room4.roomId, verifyLinks);
-
-                // Then the predecessors are included in the history
-                expect(history.map((room) => room.roomId)).toEqual([
-                    room1.roomId,
-                    room2.roomId,
-                    room3.roomId,
-                    room4.roomId,
-                ]);
-            });
-
-            it("Returns the subsequent rooms", () => {
-                const [room1, room2, room3, room4] = createRoomHistory();
-                const history = client.getRoomUpgradeHistory(room1.roomId);
-                expect(history.map((room) => room.roomId)).toEqual([
-                    room1.roomId,
-                    room2.roomId,
-                    room3.roomId,
-                    room4.roomId,
-                ]);
-            });
-
-            it("Returns the subsequent rooms (with verify links)", () => {
-                const [room1, room2, room3, room4] = createRoomHistory();
-                const verifyLinks = true;
-                const history = client.getRoomUpgradeHistory(room1.roomId, verifyLinks);
-                expect(history.map((room) => room.roomId)).toEqual([
-                    room1.roomId,
-                    room2.roomId,
-                    room3.roomId,
-                    room4.roomId,
-                ]);
-            });
-
-            it("With verify links, rejects successors that don't point backwards", () => {
-                // Given predecessors point forwards with tombstones, but
-                // successors do not point back with create events.
-                const [room1, , ,] = createRoomHistory(false, true);
-
-                // When I ask for history with verifyLinks on
-                const verifyLinks = true;
-                const history = client.getRoomUpgradeHistory(room1.roomId, verifyLinks);
-
-                // Then the successors are not included in the history
-                expect(history.map((room) => room.roomId)).toEqual([room1.roomId]);
-            });
-
-            it("Without verify links, includes successors that don't point backwards", () => {
-                // Given predecessors point forwards with tombstones, but
-                // successors do not point back with create events.
-                const [room1, room2, room3, room4] = createRoomHistory(false, true);
-
-                // When I ask for history with verifyLinks off
-                const verifyLinks = false;
-                const history = client.getRoomUpgradeHistory(room1.roomId, verifyLinks);
-
-                // Then the successors are included in the history
-                expect(history.map((room) => room.roomId)).toEqual([
-                    room1.roomId,
-                    room2.roomId,
-                    room3.roomId,
-                    room4.roomId,
-                ]);
-            });
-
-            it("Returns the predecessors and subsequent rooms", () => {
-                const [room1, room2, room3, room4] = createRoomHistory();
-                const history = client.getRoomUpgradeHistory(room3.roomId);
-                expect(history.map((room) => room.roomId)).toEqual([
-                    room1.roomId,
-                    room2.roomId,
-                    room3.roomId,
-                    room4.roomId,
-                ]);
-            });
-
-            it("Returns the predecessors and subsequent rooms (with verify links)", () => {
-                const [room1, room2, room3, room4] = createRoomHistory();
-                const verifyLinks = true;
-                const history = client.getRoomUpgradeHistory(room3.roomId, verifyLinks);
-                expect(history.map((room) => room.roomId)).toEqual([
-                    room1.roomId,
-                    room2.roomId,
-                    room3.roomId,
-                    room4.roomId,
-                ]);
-            });
-
-            it("Returns the predecessors and subsequent rooms using MSC3945 dynamic room predecessors", () => {
-                const [, , room3, , dynRoom1, dynRoom2, dynRoom4, dynRoom5] = createDynamicRoomHistory();
-                const useMsc3946 = true;
-                const verifyLinks = false;
-                const history = client.getRoomUpgradeHistory(room3.roomId, verifyLinks, useMsc3946);
-                expect(history.map((room) => room.roomId)).toEqual([
-                    dynRoom1.roomId,
-                    dynRoom2.roomId,
-                    room3.roomId,
-                    dynRoom4.roomId,
-                    dynRoom5.roomId,
-                ]);
-            });
-
-            it("When not asking for MSC3946, verified history without tombstones is empty", () => {
-                // There no tombstones to match the create events
-                const [, , room3] = createDynamicRoomHistory();
-                const useMsc3946 = false;
-                const verifyLinks = true;
-                const history = client.getRoomUpgradeHistory(room3.roomId, verifyLinks, useMsc3946);
-                // So we get no history back
-                expect(history.map((room) => room.roomId)).toEqual([room3.roomId]);
-            });
-        });
-    });
-
-    // these wrappers are deprecated, but we need coverage of them to pass the quality gate
-    describe("SecretStorage wrappers", () => {
-        let mockSecretStorage: Mocked<ServerSideSecretStorageImpl>;
-
-        beforeEach(() => {
-            mockSecretStorage = {
-                getDefaultKeyId: vi.fn(),
-                hasKey: vi.fn(),
-                isStored: vi.fn(),
-            } as unknown as Mocked<ServerSideSecretStorageImpl>;
-            client["_secretStorage"] = mockSecretStorage;
-        });
-
-        it("isKeyBackupKeyStored", async () => {
-            mockSecretStorage.isStored.mockResolvedValue(null);
-            expect(await client.isKeyBackupKeyStored()).toBe(null);
-            expect(mockSecretStorage.isStored).toHaveBeenCalledWith("m.megolm_backup.v1");
-        });
     });
 
     describe("paginateEventTimeline()", () => {
@@ -3713,7 +2931,7 @@ describe("MatrixClient", function () {
                     pendingEvents: false,
                 });
                 notifTimelineSet.getLiveTimeline().setPaginationToken("", EventTimeline.BACKWARDS);
-                client.setNotifTimelineSet(notifTimelineSet);
+                client["notifTimelineSet"] = notifTimelineSet;
 
                 setNotifsResponse();
 
@@ -3805,16 +3023,6 @@ describe("MatrixClient", function () {
             expect(client.http.authedRequest).toHaveBeenCalledWith(Method.Post, "/pushers/set", undefined, pusher);
             expect(result).toEqual({});
         });
-
-        it("should make correct request to remove pusher", async () => {
-            const result = await client.removePusher(pusher.pushkey, pusher.app_id);
-            expect(client.http.authedRequest).toHaveBeenCalledWith(Method.Post, "/pushers/set", undefined, {
-                pushkey: pusher.pushkey,
-                app_id: pusher.app_id,
-                kind: null,
-            });
-            expect(result).toEqual({});
-        });
     });
 
     describe("logout", () => {
@@ -3839,52 +3047,10 @@ describe("MatrixClient", function () {
             await expect(client.logout()).resolves.toEqual({});
 
             expect(fetchMock.callHistory.called(`${baseUrl}/_matrix/client/v3/logout`)).toBe(true);
-            expect(client.getRefreshToken()).toBe(refreshToken);
         });
     });
 
-    describe("identityHashedLookup", () => {
-        it("should return hashed lookup results", async () => {
-            const ID_ACCESS_TOKEN = "hello_id_server_please_let_me_make_a_request";
-
-            client.http.idServerRequest = vi.fn().mockImplementation((method, path, params) => {
-                if (method === "GET" && path === "/hash_details") {
-                    return { algorithms: ["sha256"], lookup_pepper: "carrot" };
-                } else if (method === "POST" && path === "/lookup") {
-                    return {
-                        mappings: {
-                            "WHA-MgrrsZACDI9F8OaVagpiyiV2sjZylGHJteT4OMU": "@bob:homeserver.dummy",
-                        },
-                    };
-                }
-
-                throw new Error("Test impl doesn't know about this request");
-            });
-
-            const lookupResult = await client.identityHashedLookup([["bob@email.dummy", "email"]], ID_ACCESS_TOKEN);
-
-            expect(client.http.idServerRequest).toHaveBeenCalledWith(
-                "GET",
-                "/hash_details",
-                undefined,
-                "/_matrix/identity/v2",
-                ID_ACCESS_TOKEN,
-            );
-
-            expect(client.http.idServerRequest).toHaveBeenCalledWith(
-                "POST",
-                "/lookup",
-                { pepper: "carrot", algorithm: "sha256", addresses: ["WHA-MgrrsZACDI9F8OaVagpiyiV2sjZylGHJteT4OMU"] },
-                "/_matrix/identity/v2",
-                ID_ACCESS_TOKEN,
-            );
-
-            expect(lookupResult).toHaveLength(1);
-            expect(lookupResult[0]).toEqual({ address: "bob@email.dummy", mxid: "@bob:homeserver.dummy" });
-        });
-    });
-
-    describe.each([["getRTCTransports" as const], ["_unstable_getRTCTransports" as const]])("%s", (method) => {
+    describe.each([["getRTCTransports" as const]])("%s", (method) => {
         it.each([
             ["org.matrix.msc4143", "/_matrix/client/unstable/org.matrix.msc4143", "rtc_transports"],
             ["org.matrix.msc4143.stable", "/_matrix/client/v1", "transports"],
@@ -3953,127 +3119,6 @@ describe("MatrixClient", function () {
         });
     });
 
-    describe("MSC4195 LiveKit endpoints", () => {
-        describe.each([["getLivekitToken" as const], ["_unstable_getLivekitToken" as const]])("%s", (method) => {
-            const body = {
-                url: "wss://livekit.example.com",
-                room_id: "!room:example.com",
-                slot_id: "m.call#ROOM",
-                member_id: "xyzABCDEF10123",
-            } satisfies LivekitGetTokenRequest;
-
-            it.each([
-                [{ "org.matrix.msc4195.stable": true }, "/_matrix/client/v1"],
-                [{}, "/_matrix/client/unstable/io.element.msc4195"],
-            ])("makes a well-formed request when /versions advertises %j", async (features, prefix) => {
-                unstableFeatures = features;
-                httpLookups = [
-                    {
-                        method: "POST",
-                        path: "/rtc/livekit/get_token",
-                        prefix,
-                        expectBody: body,
-                        data: { jwt: "thejwt" } satisfies LivekitGetTokenResponse,
-                    },
-                ];
-                expect(await client[method](body)).toEqual({ jwt: "thejwt" });
-                expect(httpLookups.length).toEqual(0);
-            });
-
-            it.each([
-                [{ "org.matrix.msc4195.stable": true }, "/_matrix/client/v1"],
-                [{}, "/_matrix/client/unstable/io.element.msc4195"],
-            ])("passes on the server name of a remote homeserver", async (features, prefix) => {
-                const remoteBody = {
-                    ...body,
-                    url: "wss://livekit.remote.example.com",
-                    server_name: "remote.example.com",
-                } satisfies LivekitGetTokenRequest;
-                unstableFeatures = features;
-                httpLookups = [
-                    {
-                        method: "POST",
-                        path: "/rtc/livekit/get_token",
-                        prefix,
-                        expectBody: remoteBody,
-                        data: { jwt: "theremotejwt" } satisfies LivekitGetTokenResponse,
-                    },
-                ];
-                expect(await client[method](remoteBody)).toEqual({ jwt: "theremotejwt" });
-                expect(httpLookups.length).toEqual(0);
-            });
-
-            it.each([
-                [{ "org.matrix.msc4195.stable": true }, "/_matrix/client/v1"],
-                [{}, "/_matrix/client/unstable/io.element.msc4195"],
-            ])("propagates errors from the homeserver", async (features, prefix) => {
-                unstableFeatures = features;
-                httpLookups = [
-                    {
-                        method: "POST",
-                        path: "/rtc/livekit/get_token",
-                        prefix,
-                        error: { httpStatus: 400, errcode: "M_INVALID_PARAM" },
-                    },
-                ];
-                await expect(client[method]({ ...body, url: "wss://not-an-sfu.example.com" })).rejects.toThrow(
-                    expect.objectContaining({ errcode: "M_INVALID_PARAM" }),
-                );
-                expect(httpLookups.length).toEqual(0);
-            });
-        });
-
-        describe.each([["delegateDelayedLeave" as const], ["_unstable_delegateDelayedLeave" as const]])(
-            "%s",
-            (method) => {
-                const body = {
-                    url: "wss://livekit.example.com",
-                    room_id: "!room:example.com",
-                    slot_id: "m.call#ROOM",
-                    member_id: "xyzABCDEF10123",
-                    delay_id: "1234567890",
-                } satisfies LivekitDelegateDelayedLeaveRequest;
-
-                it.each([
-                    [{ "org.matrix.msc4195.stable": true }, "/_matrix/client/v1"],
-                    [{}, "/_matrix/client/unstable/io.element.msc4195"],
-                ])("makes a well-formed request when /versions advertises %j", async (features, prefix) => {
-                    unstableFeatures = features;
-                    httpLookups = [
-                        {
-                            method: "POST",
-                            path: "/rtc/livekit/delegate_delayed_leave",
-                            prefix,
-                            expectBody: body,
-                            data: {},
-                        },
-                    ];
-                    expect(await client[method](body)).toEqual({});
-                    expect(httpLookups.length).toEqual(0);
-                });
-
-                it.each([
-                    [{ "org.matrix.msc4195.stable": true }, "/_matrix/client/v1"],
-                    [{}, "/_matrix/client/unstable/io.element.msc4195"],
-                ])("propagates errors from the homeserver", async (features, prefix) => {
-                    unstableFeatures = features;
-                    httpLookups = [
-                        {
-                            method: "POST",
-                            path: "/rtc/livekit/delegate_delayed_leave",
-                            prefix,
-                            error: { httpStatus: 404, errcode: "M_NOT_FOUND" },
-                        },
-                    ];
-                    await expect(client[method](body)).rejects.toThrow(
-                        expect.objectContaining({ errcode: "M_NOT_FOUND" }),
-                    );
-                    expect(httpLookups.length).toEqual(0);
-                });
-            },
-        );
-    });
-
     describe("Well-known", () => {
         const A_WELLKNOWN: IClientWellKnown = {
             "m.homeserver": {
@@ -4092,16 +3137,6 @@ describe("MatrixClient", function () {
 
         afterEach(() => {
             getRawClientConfig.mockRestore();
-        });
-
-        it("caches the well-known value", async () => {
-            void client.startClient();
-
-            const value = await client.waitForClientWellKnown();
-            expect(value).toStrictEqual(A_WELLKNOWN);
-
-            const cached = client.getClientWellKnown();
-            expect(cached).toStrictEqual(A_WELLKNOWN);
         });
 
         it("does not fetch the well-known when clientWellKnownPollPeriod is undefined", async () => {
@@ -4123,40 +3158,6 @@ describe("MatrixClient", function () {
             expect(getRawClientConfig).toHaveBeenCalledTimes(2);
 
             client.stopClient();
-        });
-    });
-
-    describe("getUrlPreview", () => {
-        it("makes a well-formed request to the new endpoint", async () => {
-            client.getVersions = vi.fn().mockResolvedValue({
-                versions: ["v1.11"],
-            });
-            httpLookups = [
-                {
-                    method: "GET",
-                    path: `/media/preview_url`,
-                    expectQueryParams: { url: "https://example.org/", ts: "60000" },
-                    data: { "og:title": "Test" },
-                    prefix: "/_matrix/client/v1",
-                },
-            ];
-            expect(await client.getUrlPreview("https://example.org", 60000)).toEqual({
-                "og:title": "Test",
-            });
-        });
-        it("makes a well-formed request to the old endpoint", async () => {
-            httpLookups = [
-                {
-                    method: "GET",
-                    path: `/preview_url`,
-                    expectQueryParams: { url: "https://example.org/", ts: "60000" },
-                    data: { "og:title": "Test" },
-                    prefix: "/_matrix/media/v3",
-                },
-            ];
-            expect(await client.getUrlPreview("https://example.org", 60000)).toEqual({
-                "og:title": "Test",
-            });
         });
     });
 });

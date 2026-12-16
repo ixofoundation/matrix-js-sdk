@@ -41,7 +41,7 @@ export type DefaultNever<T, V> = [T] extends [never] ? V : T;
 /**
  * The namespaced value for m.message
  */
-export const M_MESSAGE = new UnstableValue("m.message", "org.matrix.msc1767.message");
+export const M_MESSAGE = /*#__PURE__*/ new UnstableValue("m.message", "org.matrix.msc1767.message");
 
 /**
  * An m.message event rendering
@@ -62,7 +62,7 @@ export type ExtensibleMessageEventContent = EitherAnd<
 /**
  * The namespaced value for m.text
  */
-export const M_TEXT = new UnstableValue("m.text", "org.matrix.msc1767.text");
+export const M_TEXT = /*#__PURE__*/ new UnstableValue("m.text", "org.matrix.msc1767.text");
 
 /**
  * The content for an m.text event
@@ -72,7 +72,7 @@ export type TextEventContent = EitherAnd<{ [M_TEXT.name]: string }, { [M_TEXT.al
 /**
  * The namespaced value for m.html
  */
-export const M_HTML = new UnstableValue("m.html", "org.matrix.msc1767.html");
+export const M_HTML = /*#__PURE__*/ new UnstableValue("m.html", "org.matrix.msc1767.html");
 
 /**
  * The content for an m.html event
@@ -87,7 +87,7 @@ export type ExtensibleAnyMessageEventContent = ExtensibleMessageEventContent | T
 /**
  * The namespaced value for an m.reference relation
  */
-export const REFERENCE_RELATION = new NamespacedValue("m.reference");
+export const REFERENCE_RELATION = /*#__PURE__*/ new NamespacedValue("m.reference");
 
 /**
  * Represents any relation type

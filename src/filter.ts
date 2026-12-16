@@ -20,7 +20,10 @@ import { FilterComponent, type IFilterComponent } from "./filter-component.ts";
 import { type MatrixEvent } from "./models/event.ts";
 import { NamespacedValue } from "./NamespacedValue.ts";
 
-const profileFieldsFilterName = new NamespacedValue("profile_fields", "org.matrix.msc4429.profile_fields");
+const profileFieldsFilterName = /*#__PURE__*/ new NamespacedValue(
+    "profile_fields",
+    "org.matrix.msc4429.profile_fields",
+);
 
 /**
  */
@@ -106,14 +109,6 @@ export class Filter {
         public readonly userId: string | undefined | null,
         public filterId?: string,
     ) {}
-
-    /**
-     * Get the ID of this filter on your homeserver (if known)
-     * @returns The filter ID
-     */
-    public getFilterId(): string | undefined {
-        return this.filterId;
-    }
 
     /**
      * Get the JSON body of the filter.
@@ -242,15 +237,6 @@ export class Filter {
 
     public setLazyLoadMembers(enabled: boolean): void {
         setProp(this.definition, "room.state.lazy_load_members", enabled);
-    }
-
-    /**
-     * Control whether left rooms should be included in responses.
-     * @param includeLeave - True to make rooms the user has left appear
-     * in responses.
-     */
-    public setIncludeLeaveRooms(includeLeave: boolean): void {
-        setProp(this.definition, "room.include_leave", includeLeave);
     }
 
     /**

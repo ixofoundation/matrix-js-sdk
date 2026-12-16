@@ -15,7 +15,7 @@ limitations under the License.
 */
 
 import { deepCompare } from "../utils.ts";
-import { type RTCCallCapability, type RTCCallIntent, type Transport, type SlotDescription } from "./types.ts";
+import { type RTCCallIntent, type Transport, type SlotDescription } from "./types.ts";
 import { type MatrixEvent } from "../models/event.ts";
 import { type Logger, logger } from "../logger.ts";
 import { computeSlotId, slotIdToDescription } from "./utils.ts";
@@ -28,8 +28,8 @@ import {
     MatrixRTCMembershipParseError,
 } from "./membershipData/index.ts";
 import { EventType } from "../@types/event.ts";
-import { isUnstableLivekitTransport, selectLivekitTransport } from "./LivekitTransport.ts";
-import { toStableCallIntent, toUnstableCallIntent } from "./CallIntent.ts";
+import { isUnstableLivekitTransport } from "./LivekitTransport.ts";
+import { toStableCallIntent } from "./CallIntent.ts";
 
 /**
  * The default duration in milliseconds that a membership is considered valid for.
@@ -37,20 +37,6 @@ import { toStableCallIntent, toUnstableCallIntent } from "./CallIntent.ts";
  * We use this duration as the fallback case where stale sessions are present for some reason.
  */
 export const DEFAULT_EXPIRE_DURATION = 1000 * 60 * 60 * 4;
-
-/** The fields of a legacy session membership that belong to the session, not the application */
-const sessionFields: (keyof SessionMembershipData)[] = [
-    "application",
-    "call_id",
-    "device_id",
-    "focus_active",
-    "foci_preferred",
-    "created_ts",
-    "scope",
-    "expires",
-    "m.call.intent",
-    "membershipID",
-];
 
 /**
  * Describes the source event type that provided the membership data.
@@ -298,24 +284,6 @@ export class CallMembership {
     }
 
     /**
-     * The unstable call intent this member advertises, or `undefined` if none.
-     *
-     * @experimental Part of [MSC4196](https://github.com/matrix-org/matrix-spec-proposals/pull/4196).
-     * @deprecated Use {@link CallMembership.intent} instead.
-     */
-    public get callIntent(): RTCCallIntent | undefined {
-        return toUnstableCallIntent(this.intent);
-    }
-
-    public get callCapabilities(): RTCCallCapability[] | undefined {
-        const capabilities = this.applicationData["capabilities"];
-        if (capabilities === undefined) return undefined;
-        if (Array.isArray(capabilities) && capabilities.every((c) => typeof c === "string")) return capabilities;
-        this.logger.warn("RTC membership has invalid capabilities");
-        return undefined;
-    }
-
-    /**
      * Parsed `slot_id` (format `{application}#{id}`) into its components (application and id).
      */
     public get slotDescription(): SlotDescription {
@@ -325,27 +293,6 @@ export class CallMembership {
             return { application: data.application.type, id };
         }
         return slotIdToDescription(this.slotId);
-    }
-
-    /**
-     * Information about the application being used for the RTC session.
-     * May contain extra keys specific to the application.
-     */
-    public get applicationData(): { type: string; [key: string]: unknown } {
-        const { kind, data } = this.membershipData;
-        switch (kind) {
-            case MembershipKind.RTC:
-                return data.application;
-            case MembershipKind.Session:
-            default: {
-                // SessionData has no application object: the application's own
-                // data sits at the top level beside the session fields, so
-                // everything but those is the application's
-                const { application, ...rest } = data;
-                for (const key of sessionFields) delete rest[key as keyof typeof rest];
-                return { ...rest, "type": application, "m.call.intent": data["m.call.intent"] };
-            }
-        }
     }
 
     /** @deprecated scope is not used and will be removed in future versions. replaced by application specific types.*/
@@ -436,30 +383,6 @@ export class CallMembership {
             default:
                 return this.getMsUntilExpiry()! <= 0;
         }
-    }
-
-    /**
-     * Gets the primary transport used by this call membership to publish media.
-     *
-     * For RTC membership (m.rtc.member), the transport is computed from the `transports.published` array.
-     * For legacy session membership (m.call.member), in turn, the transport is computed from the `foci_preferred`
-     * array.
-     *
-     * Regardless of the membership kind, the transport is chosen in the following sequence:
-     *
-     * 1. Return the first `m.livekit` transport from the array if there is one.
-     * 2. Otherwise, return the first `livekit` transport from the array if there is one.
-     * 3. Otherwise, return the first element of the array.
-     *
-     * @param _oldestMembership Deprecated and unused.
-     *
-     * @returns The transport this membership uses to publish media.
-     *
-     * @experimental Part of [MSC4195](https://github.com/matrix-org/matrix-spec-proposals/pull/4195).
-     */
-    public getTransport(_oldestMembership?: CallMembership): Transport | undefined {
-        const transports = getTransports(this.membershipData);
-        return selectLivekitTransport(transports) ?? transports[0];
     }
 
     /**

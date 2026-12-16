@@ -21,7 +21,8 @@ limitations under the License.
  */
 
 import { type TypedEventEmitter } from "./models/typed-event-emitter.ts";
-import { type ClientEvent, type ClientEventHandlerMap } from "./client.ts";
+import { type ClientEventHandlerMap } from "./client.ts";
+import { type ClientEvent } from "./client-constants.ts";
 import { secureRandomString } from "./randomstring.ts";
 import { logger } from "./logger.ts";
 import encryptAESSecretStorageItem from "./utils/encryptAESSecretStorageItem.ts";

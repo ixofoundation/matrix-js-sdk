@@ -29,7 +29,7 @@ import * as utils from "../../../src/utils";
 
 // The implementation as it was in matrix-js-sdk 45.2.0, verbatim, as the reference.
 // eslint-disable-next-line no-misleading-character-class
-const removeHiddenCharsRegex = /[ -‏‪- ̀-ͯ﻿؜⠀⁢-⁣\s]/g;
+const removeHiddenCharsRegex = /[\u2000-\u200F\u202A-\u202F\u0300-\u036F\uFEFF\u061C\u2800\u2062-\u2063\s]/g;
 function referenceRemoveHiddenChars(str: string): string {
     if (typeof str === "string") {
         return unhomoglyph(str.normalize("NFD").replace(removeHiddenCharsRegex, ""));
@@ -93,8 +93,8 @@ describe("removeHiddenChars (homoglyph folding)", () => {
             k,
             `a${k}b`,
             `${k}${k}`,
-            `${k}́`, // followed by a combining mark (stripped)
-            `​${k} ${k}﻿`, // surrounded by hidden characters and a space (stripped)
+            `${k}\u0301`, // followed by a combining mark (stripped)
+            `\u200B${k} ${k}\uFEFF`, // surrounded by hidden characters and a space (stripped)
             `${k}\ud83d`, // followed by a lone high surrogate
             k.toUpperCase(),
             k.toLowerCase(),
@@ -102,11 +102,16 @@ describe("removeHiddenChars (homoglyph folding)", () => {
         expect(mismatches(inputs)).toEqual([]);
     });
 
-    it("gives the same result as before for every code point U+0000 to U+10FFFF, one at a time", () => {
-        expect(mismatches(allCodePoints())).toEqual([]);
-    });
+    // The two exhaustive runs take seconds; on a loaded machine they passed the 5 s default.
+    it(
+        "gives the same result as before for every code point U+0000 to U+10FFFF, one at a time",
+        { timeout: 60_000 },
+        () => {
+            expect(mismatches(allCodePoints())).toEqual([]);
+        },
+    );
 
-    it("gives the same result as before for all code points in one string", () => {
+    it("gives the same result as before for all code points in one string", { timeout: 60_000 }, () => {
         expect(mismatches([[...allCodePoints()].join("")])).toEqual([]);
     });
 
@@ -118,7 +123,7 @@ describe("removeHiddenChars (homoglyph folding)", () => {
             () => pick(tableKeys).normalize("NFD"),
             () => String.fromCharCode(0x20 + Math.floor(random() * 0x5f)), // printable ASCII
             () => String.fromCodePoint(0x300 + Math.floor(random() * 0x70)), // combining marks
-            () => pick(["​", "‎", "‮", "؜", "⠀", "⁢", "﻿", " ", "\t", " "]),
+            () => pick(["\u200B", "\u200E", "\u202E", "\u061C", "\u2800", "\u2062", "\uFEFF", "\u00A0", "\t", " "]),
             () => String.fromCodePoint(Math.floor(random() * 0x110000)), // anything, incl. lone surrogates
             () => String.fromCodePoint(0xd800 + Math.floor(random() * 0x800)), // lone surrogates
             () => String.fromCodePoint(0x1d400 + Math.floor(random() * 0x400)), // mathematical alphanumerics
@@ -133,5 +138,32 @@ describe("removeHiddenChars (homoglyph folding)", () => {
             inputs.push(s);
         }
         expect(mismatches(inputs)).toEqual([]);
+    });
+
+    // removeHiddenChars remembers recent results (ixo fork). A cached answer must be the computed one, also after the
+    // cache was cleared for being full, and for inputs too long to be cached.
+    it("gives the same result from its cache, across cache overflow and for long inputs", { timeout: 60_000 }, () => {
+        const random = prng(0xcac4e);
+        const pick = <T>(xs: ArrayLike<T>): T => xs[Math.floor(random() * xs.length)];
+        const names: string[] = [];
+        for (let i = 0; i < 25000; i++) {
+            let s = "";
+            const length = 1 + Math.floor(random() * 12);
+            for (let j = 0; j < length; j++)
+                s += random() < 0.5 ? pick(tableKeys) : String.fromCharCode(0x41 + (i % 26));
+            names.push(s);
+        }
+        const long = Array.from({ length: 50 }, (_, i) => `${pick(tableKeys)}a`.repeat(130 + i)); // > 256 chars
+        // first pass computes (and fills the cache past its bound), second and third passes hit or miss it in a
+        // different order
+        expect(mismatches(names)).toEqual([]);
+        expect(mismatches([...names].reverse())).toEqual([]);
+        expect(mismatches(names.filter((_, i) => i % 7 === 0))).toEqual([]);
+        expect(mismatches(long)).toEqual([]);
+        expect(mismatches(long)).toEqual([]);
+        // the same string object and an equal string built differently give the same answer
+        const a = names[123];
+        const b = [...a].join("");
+        expect(removeHiddenChars(b)).toBe(removeHiddenChars(a));
     });
 });

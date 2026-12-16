@@ -162,7 +162,7 @@ describe.each([{ eventKind: "sticky" }, { eventKind: "memberState" }])(
 
             await expect(sessionEndedPromise).resolves.toStrictEqual([
                 room1.roomId,
-                client.matrixRTC.getActiveRoomSession(room1),
+                client.matrixRTC["roomSessions"].get(room1.roomId),
             ]);
         });
 
@@ -267,7 +267,7 @@ describe.each([{ eventKind: "sticky" }, { eventKind: "memberState" }])(
                 expect(onEnded).toHaveBeenCalledWith(room1.roomId, session);
                 expect(stopSpy).toHaveBeenCalled();
                 expect(session.listenerCount(MatrixRTCSessionEvent.MembershipsChanged)).toBe(0);
-                expect(manager.getActiveRoomSession(room1)).toBeUndefined();
+                expect(manager["roomSessions"].get(room1.roomId)).toBeUndefined();
 
                 // The session no longer reaches the manager, so members leaving doesn't end it again
                 await setMemberships(room1, membershipData, [{ user_id: sessionMembershipTemplate.user_id }]);
@@ -289,7 +289,7 @@ describe.each([{ eventKind: "sticky" }, { eventKind: "memberState" }])(
                 client.emit(ClientEvent.DeleteRoom, room1.roomId);
                 expect(onStarted).not.toHaveBeenCalled();
                 expect(onEnded).not.toHaveBeenCalled();
-                expect(manager.getActiveRoomSession(room1)).toBeUndefined();
+                expect(manager["roomSessions"].get(room1.roomId)).toBeUndefined();
             });
 
             it("Doesn't fire events after stop()", async () => {
@@ -368,7 +368,7 @@ describe.each([{ eventKind: "sticky" }, { eventKind: "memberState" }])(
 
             await sendLeaveMembership(room1, membership);
 
-            expect(onEnded).not.toHaveBeenCalledWith(room1.roomId, client.matrixRTC.getActiveRoomSession(room1));
+            expect(onEnded).not.toHaveBeenCalledWith(room1.roomId, client.matrixRTC["roomSessions"].get(room1.roomId));
         });
     },
 );
@@ -396,7 +396,6 @@ describe("MatrixRTCSessionManager slots", () => {
         const slotEvent = mockSlotEvent(defaultSlotDescription, openSlotContent, room.roomId);
         mockRoomState(room, [], slotEvent);
 
-        expect(client.matrixRTC.getRtcSlot(room)).toEqual(openSlotContent);
         expect(client.matrixRTC.isSlotClosed(room)).toBe(false);
     });
 
@@ -422,9 +421,8 @@ describe("MatrixRTCSessionManager slots", () => {
 
         await expect(sessionEndedPromise).resolves.toStrictEqual([
             room1.roomId,
-            client.matrixRTC.getActiveRoomSession(room1),
+            client.matrixRTC["roomSessions"].get(room1.roomId),
         ]);
-        expect(client.matrixRTC.getRtcSlot(room1)).toEqual(closedSlotContent);
         expect(client.matrixRTC.isSlotClosed(room1)).toBe(true);
     });
 
@@ -448,7 +446,6 @@ describe("MatrixRTCSessionManager slots", () => {
         mockRoomState(room1, [], closedSlotEvent);
         room1.emit(RoomStateEvent.Events, closedSlotEvent, {} as any, null);
         await sessionEndedPromise;
-        expect(client.matrixRTC.getRtcSlot(room1)).toEqual(closedSlotContent);
         expect(client.matrixRTC.isSlotClosed(room1)).toBe(true);
 
         // Reopen the slot.
@@ -461,9 +458,8 @@ describe("MatrixRTCSessionManager slots", () => {
 
         await expect(reopenedSessionStartedPromise).resolves.toStrictEqual([
             room1.roomId,
-            client.matrixRTC.getActiveRoomSession(room1),
+            client.matrixRTC["roomSessions"].get(room1.roomId),
         ]);
-        expect(client.matrixRTC.getRtcSlot(room1)).toEqual(openSlotContent);
         expect(client.matrixRTC.isSlotClosed(room1)).toBe(false);
     });
 });

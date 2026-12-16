@@ -15,7 +15,7 @@
  */
 
 // salt for HKDF, with 8 bytes of zeros
-const zeroSalt = new Uint8Array(8);
+const zeroSalt = /*#__PURE__*/ new Uint8Array(8);
 
 /**
  * Derive AES and HMAC keys from a master key.

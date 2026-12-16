@@ -219,25 +219,25 @@ describe("NotificationService", function () {
 
     it("should bing on a user ID.", function () {
         testEvent.event.content!.body = "Hello @ali:matrix.org, how are you?";
-        const actions = pushProcessor.actionsForEvent(testEvent);
+        const actions = pushProcessor.actionsAndRuleForEvent(testEvent).actions ?? ({} as IActionsObject);
         expect(actions.tweaks.highlight).toEqual(true);
     });
 
     it("should bing on a partial user ID with an @.", function () {
         testEvent.event.content!.body = "Hello @ali, how are you?";
-        const actions = pushProcessor.actionsForEvent(testEvent);
+        const actions = pushProcessor.actionsAndRuleForEvent(testEvent).actions ?? ({} as IActionsObject);
         expect(actions.tweaks.highlight).toEqual(true);
     });
 
     it("should bing on a partial user ID without @.", function () {
         testEvent.event.content!.body = "Hello ali, how are you?";
-        const actions = pushProcessor.actionsForEvent(testEvent);
+        const actions = pushProcessor.actionsAndRuleForEvent(testEvent).actions ?? ({} as IActionsObject);
         expect(actions.tweaks.highlight).toEqual(true);
     });
 
     it("should bing on a case-insensitive user ID.", function () {
         testEvent.event.content!.body = "Hello @AlI:matrix.org, how are you?";
-        const actions = pushProcessor.actionsForEvent(testEvent);
+        const actions = pushProcessor.actionsAndRuleForEvent(testEvent).actions ?? ({} as IActionsObject);
         expect(actions.tweaks.highlight).toEqual(true);
     });
 
@@ -245,13 +245,13 @@ describe("NotificationService", function () {
 
     it("should bing on a display name.", function () {
         testEvent.event.content!.body = "Hello Alice M, how are you?";
-        const actions = pushProcessor.actionsForEvent(testEvent);
+        const actions = pushProcessor.actionsAndRuleForEvent(testEvent).actions ?? ({} as IActionsObject);
         expect(actions.tweaks.highlight).toEqual(true);
     });
 
     it("should bing on a case-insensitive display name.", function () {
         testEvent.event.content!.body = "Hello ALICE M, how are you?";
-        const actions = pushProcessor.actionsForEvent(testEvent);
+        const actions = pushProcessor.actionsAndRuleForEvent(testEvent).actions ?? ({} as IActionsObject);
         expect(actions.tweaks.highlight).toEqual(true);
     });
 
@@ -259,19 +259,19 @@ describe("NotificationService", function () {
 
     it("should bing on a bing word.", function () {
         testEvent.event.content!.body = "I really like coffee";
-        const actions = pushProcessor.actionsForEvent(testEvent);
+        const actions = pushProcessor.actionsAndRuleForEvent(testEvent).actions ?? ({} as IActionsObject);
         expect(actions.tweaks.highlight).toEqual(true);
     });
 
     it("should bing on case-insensitive bing words.", function () {
         testEvent.event.content!.body = "Coffee is great";
-        const actions = pushProcessor.actionsForEvent(testEvent);
+        const actions = pushProcessor.actionsAndRuleForEvent(testEvent).actions ?? ({} as IActionsObject);
         expect(actions.tweaks.highlight).toEqual(true);
     });
 
     it("should bing on wildcard (.*) bing words.", function () {
         testEvent.event.content!.body = "It was foomahbar I think.";
-        const actions = pushProcessor.actionsForEvent(testEvent);
+        const actions = pushProcessor.actionsAndRuleForEvent(testEvent).actions ?? ({} as IActionsObject);
         expect(actions.tweaks.highlight).toEqual(true);
     });
 
@@ -299,7 +299,7 @@ describe("NotificationService", function () {
             content: {},
         });
 
-        const actions = pushProcessor.actionsForEvent(testEvent);
+        const actions = pushProcessor.actionsAndRuleForEvent(testEvent).actions ?? ({} as IActionsObject);
         expect(actions.tweaks.highlight).toBeFalsy();
         expect(actions.tweaks.sound).toBeFalsy();
         expect(actions.notify).toBeFalsy();
@@ -311,7 +311,7 @@ describe("NotificationService", function () {
         // The following body is an object (not a string) and thus is invalid
         // for matching against.
         testEvent.event.content!.body = { foo: "bar" };
-        const actions = pushProcessor.actionsForEvent(testEvent);
+        const actions = pushProcessor.actionsAndRuleForEvent(testEvent).actions ?? ({} as IActionsObject);
         expect(actions.tweaks.highlight).toEqual(false);
     });
 
@@ -405,7 +405,7 @@ describe("NotificationService", function () {
                 prev_content: prevContent,
             });
 
-            return pushProcessor.actionsForEvent(testEvent);
+            return pushProcessor.actionsAndRuleForEvent(testEvent).actions ?? ({} as IActionsObject);
         };
 
         const assertDoesNotify = (actions: IActionsObject): void => {
@@ -592,7 +592,7 @@ describe("NotificationService", function () {
                 },
             });
 
-            const actions = pushProcessor.actionsForEvent(testEvent);
+            const actions = pushProcessor.actionsAndRuleForEvent(testEvent).actions ?? ({} as IActionsObject);
             expect(!!actions?.notify).toBe(expected);
         });
     });
@@ -661,7 +661,7 @@ describe("NotificationService", function () {
                 },
             });
 
-            const actions = pushProcessor.actionsForEvent(testEvent);
+            const actions = pushProcessor.actionsAndRuleForEvent(testEvent).actions ?? ({} as IActionsObject);
             expect(actions?.notify).toBe(expected ? true : undefined);
         });
     });
@@ -709,29 +709,6 @@ describe("NotificationService", function () {
                 testEvent,
             ),
         ).toBe(expected);
-    });
-
-    describe("getPushRuleById()", () => {
-        it("returns null when rule id is not in rule set", () => {
-            expect(pushProcessor.getPushRuleById("non-existant-rule")).toBeNull();
-        });
-
-        it("returns push rule when it is found in rule set", () => {
-            expect(pushProcessor.getPushRuleById(".org.matrix.msc3914.rule.room.call")).toEqual(msc3914RoomCallRule);
-        });
-    });
-
-    describe("getPushRuleAndKindById()", () => {
-        it("returns null when rule id is not in rule set", () => {
-            expect(pushProcessor.getPushRuleAndKindById("non-existant-rule")).toBeNull();
-        });
-
-        it("returns push rule when it is found in rule set", () => {
-            expect(pushProcessor.getPushRuleAndKindById(".org.matrix.msc3914.rule.room.call")).toEqual({
-                kind: "underride",
-                rule: msc3914RoomCallRule,
-            });
-        });
     });
 
     describe("test intentional mentions behaviour", () => {

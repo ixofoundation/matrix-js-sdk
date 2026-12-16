@@ -18,21 +18,9 @@ import type HttpBackend from "matrix-mock-request";
 import * as utils from "../test-utils/test-utils";
 import { type IPublicRoomsChunkRoom, type IStoredClientOpts, MatrixClient } from "../../src/client";
 import { MatrixEvent } from "../../src/models/event";
-import {
-    Filter,
-    JoinRule,
-    type KnockRoomOpts,
-    MemoryStore,
-    Method,
-    Room,
-    type RoomSummary,
-    SERVICE_TYPES,
-} from "../../src/matrix";
+import { Filter, JoinRule, type KnockRoomOpts, MemoryStore, Method, Room } from "../../src/matrix";
 import { TestClient } from "../TestClient";
-import { THREAD_RELATION_TYPE } from "../../src/models/thread";
 import { type IFilterDefinition } from "../../src/filter";
-import { type ISearchResults } from "../../src/@types/search";
-import { SetPresence } from "../../src/sync";
 import { KnownMembership } from "../../src/@types/membership";
 
 describe("MatrixClient", function () {
@@ -97,7 +85,7 @@ describe("MatrixClient", function () {
 
             expect(prom).toBeTruthy();
 
-            const uploads = client.getCurrentUploads();
+            const uploads = client.http["uploads"];
             expect(uploads.length).toEqual(1);
             expect(uploads[0].promise).toBe(prom);
             expect(uploads[0].loaded).toEqual(0);
@@ -105,7 +93,7 @@ describe("MatrixClient", function () {
             const prom2 = prom.then(function (response) {
                 expect(response.content_uri).toEqual("content");
 
-                const uploads = client.getCurrentUploads();
+                const uploads = client.http["uploads"];
                 expect(uploads.length).toEqual(0);
             });
 
@@ -144,7 +132,7 @@ describe("MatrixClient", function () {
         it("should return a promise which can be cancelled", async () => {
             const prom = client.uploadContent(file, opts);
 
-            const uploads = client.getCurrentUploads();
+            const uploads = client.http["uploads"];
             expect(uploads.length).toEqual(1);
             expect(uploads[0].promise).toBe(prom);
             expect(uploads[0].loaded).toEqual(0);
@@ -152,7 +140,7 @@ describe("MatrixClient", function () {
             const r = client.cancelUpload(prom);
             expect(r).toBe(true);
             await expect(prom).rejects.toThrow("Aborted");
-            expect(client.getCurrentUploads()).toHaveLength(0);
+            expect(client.http["uploads"]).toHaveLength(0);
         });
     });
 
@@ -464,254 +452,6 @@ describe("MatrixClient", function () {
         });
     });
 
-    describe("searching", function () {
-        it("searchMessageText should perform a /search for room_events", function () {
-            const response = {
-                search_categories: {
-                    room_events: {
-                        count: 24,
-                        results: [
-                            {
-                                rank: 0.1,
-                                result: {
-                                    event_id: "$flibble:localhost",
-                                    type: "m.room.message",
-                                    user_id: "@alice:localhost",
-                                    room_id: "!feuiwhf:localhost",
-                                    content: {
-                                        body: "a result",
-                                        msgtype: "m.text",
-                                    },
-                                },
-                            },
-                        ],
-                    },
-                },
-            };
-
-            client.searchMessageText({
-                query: "monkeys",
-            });
-            httpBackend
-                .when("POST", "/search")
-                .check(function (req) {
-                    expect(req.data).toEqual({
-                        search_categories: {
-                            room_events: {
-                                search_term: "monkeys",
-                            },
-                        },
-                    });
-                })
-                .respond(200, response);
-
-            return httpBackend.flush("");
-        });
-
-        describe("should filter out context from different timelines (threads)", () => {
-            it("filters out thread replies when result is in the main timeline", async () => {
-                const response = {
-                    search_categories: {
-                        room_events: {
-                            count: 24,
-                            highlights: [],
-                            results: [
-                                {
-                                    rank: 0.1,
-                                    result: {
-                                        event_id: "$flibble:localhost",
-                                        type: "m.room.message",
-                                        sender: "@test:locahost",
-                                        origin_server_ts: 123,
-                                        user_id: "@alice:localhost",
-                                        room_id: "!feuiwhf:localhost",
-                                        content: {
-                                            body: "main timeline",
-                                            msgtype: "m.text",
-                                        },
-                                    },
-                                    context: {
-                                        profile_info: {},
-                                        events_after: [
-                                            {
-                                                event_id: "$ev-after:server",
-                                                type: "m.room.message",
-                                                sender: "@test:locahost",
-                                                origin_server_ts: 123,
-                                                user_id: "@alice:localhost",
-                                                room_id: "!feuiwhf:localhost",
-                                                content: {
-                                                    "body": "thread reply",
-                                                    "msgtype": "m.text",
-                                                    "m.relates_to": {
-                                                        event_id: "$some-thread:server",
-                                                        rel_type: THREAD_RELATION_TYPE.name,
-                                                    },
-                                                },
-                                            },
-                                        ],
-                                        events_before: [
-                                            {
-                                                event_id: "$ev-before:server",
-                                                type: "m.room.message",
-                                                sender: "@test:locahost",
-                                                origin_server_ts: 123,
-                                                user_id: "@alice:localhost",
-                                                room_id: "!feuiwhf:localhost",
-                                                content: {
-                                                    body: "main timeline again",
-                                                    msgtype: "m.text",
-                                                },
-                                            },
-                                        ],
-                                    },
-                                },
-                            ],
-                        },
-                    },
-                };
-
-                const data: ISearchResults = {
-                    results: [],
-                    highlights: [],
-                };
-                client.processRoomEventsSearch(data, response);
-
-                expect(data.results).toHaveLength(1);
-                expect(data.results[0].context.getTimeline()).toHaveLength(2);
-                expect(data.results[0].context.getTimeline().find((e) => e.getId() === "$ev-after:server")).toBeFalsy();
-            });
-
-            it("filters out thread replies from threads other than the thread the result replied to", () => {
-                const response = {
-                    search_categories: {
-                        room_events: {
-                            count: 24,
-                            highlights: [],
-                            results: [
-                                {
-                                    rank: 0.1,
-                                    result: {
-                                        event_id: "$flibble:localhost",
-                                        type: "m.room.message",
-                                        sender: "@test:locahost",
-                                        origin_server_ts: 123,
-                                        user_id: "@alice:localhost",
-                                        room_id: "!feuiwhf:localhost",
-                                        content: {
-                                            "body": "thread 1 reply 1",
-                                            "msgtype": "m.text",
-                                            "m.relates_to": {
-                                                event_id: "$thread1:server",
-                                                rel_type: THREAD_RELATION_TYPE.name,
-                                            },
-                                        },
-                                    },
-                                    context: {
-                                        profile_info: {},
-                                        events_after: [
-                                            {
-                                                event_id: "$ev-after:server",
-                                                type: "m.room.message",
-                                                sender: "@test:locahost",
-                                                origin_server_ts: 123,
-                                                user_id: "@alice:localhost",
-                                                room_id: "!feuiwhf:localhost",
-                                                content: {
-                                                    "body": "thread 2 reply 2",
-                                                    "msgtype": "m.text",
-                                                    "m.relates_to": {
-                                                        event_id: "$thread2:server",
-                                                        rel_type: THREAD_RELATION_TYPE.name,
-                                                    },
-                                                },
-                                            },
-                                        ],
-                                        events_before: [],
-                                    },
-                                },
-                            ],
-                        },
-                    },
-                };
-
-                const data: ISearchResults = {
-                    results: [],
-                    highlights: [],
-                };
-                client.processRoomEventsSearch(data, response);
-
-                expect(data.results).toHaveLength(1);
-                expect(data.results[0].context.getTimeline()).toHaveLength(1);
-                expect(
-                    data.results[0].context.getTimeline().find((e) => e.getId() === "$flibble:localhost"),
-                ).toBeTruthy();
-            });
-
-            it("filters out main timeline events when result is a thread reply", () => {
-                const response = {
-                    search_categories: {
-                        room_events: {
-                            count: 24,
-                            highlights: [],
-                            results: [
-                                {
-                                    rank: 0.1,
-                                    result: {
-                                        event_id: "$flibble:localhost",
-                                        sender: "@test:locahost",
-                                        origin_server_ts: 123,
-                                        type: "m.room.message",
-                                        user_id: "@alice:localhost",
-                                        room_id: "!feuiwhf:localhost",
-                                        content: {
-                                            "body": "thread 1 reply 1",
-                                            "msgtype": "m.text",
-                                            "m.relates_to": {
-                                                event_id: "$thread1:server",
-                                                rel_type: THREAD_RELATION_TYPE.name,
-                                            },
-                                        },
-                                    },
-                                    context: {
-                                        events_after: [
-                                            {
-                                                event_id: "$ev-after:server",
-                                                sender: "@test:locahost",
-                                                origin_server_ts: 123,
-                                                type: "m.room.message",
-                                                user_id: "@alice:localhost",
-                                                room_id: "!feuiwhf:localhost",
-                                                content: {
-                                                    body: "main timeline",
-                                                    msgtype: "m.text",
-                                                },
-                                            },
-                                        ],
-                                        events_before: [],
-                                        profile_info: {},
-                                    },
-                                },
-                            ],
-                        },
-                    },
-                };
-
-                const data: ISearchResults = {
-                    results: [],
-                    highlights: [],
-                };
-                client.processRoomEventsSearch(data, response);
-
-                expect(data.results).toHaveLength(1);
-                expect(data.results[0].context.getTimeline()).toHaveLength(1);
-                expect(
-                    data.results[0].context.getTimeline().find((e) => e.getId() === "$flibble:localhost"),
-                ).toBeTruthy();
-            });
-        });
-    });
-
     describe("partitionThreadedEvents", function () {
         let room: Room;
         beforeEach(() => {
@@ -937,40 +677,6 @@ describe("MatrixClient", function () {
         });
     });
 
-    describe("getThirdpartyUser", () => {
-        it("should hit the expected API endpoint", async () => {
-            const response = [
-                {
-                    userid: "@Bob",
-                    protocol: "irc",
-                    fields: {},
-                },
-            ];
-
-            const prom = client.getThirdpartyUser("irc", {});
-            httpBackend.when("GET", "/thirdparty/user/irc").respond(200, response);
-            await httpBackend.flush("");
-            expect(await prom).toStrictEqual(response);
-        });
-    });
-
-    describe("getThirdpartyLocation", () => {
-        it("should hit the expected API endpoint", async () => {
-            const response = [
-                {
-                    alias: "#alias",
-                    protocol: "irc",
-                    fields: {},
-                },
-            ];
-
-            const prom = client.getThirdpartyLocation("irc", {});
-            httpBackend.when("GET", "/thirdparty/location/irc").respond(200, response);
-            await httpBackend.flush("");
-            expect(await prom).toStrictEqual(response);
-        });
-    });
-
     describe("getPushers", () => {
         it("should hit the expected API endpoint", async () => {
             const response = {
@@ -980,26 +686,6 @@ describe("MatrixClient", function () {
             const prom = client.getPushers();
             httpBackend.when("GET", "/_matrix/client/versions").respond(200, {});
             httpBackend.when("GET", "/pushers").respond(200, response);
-            await httpBackend.flush("");
-            expect(await prom).toStrictEqual(response);
-        });
-    });
-
-    describe("getKeyChanges", () => {
-        it("should hit the expected API endpoint", async () => {
-            const response = {
-                changed: [],
-                left: [],
-            };
-
-            const prom = client.getKeyChanges("old", "new");
-            httpBackend
-                .when("GET", "/keys/changes")
-                .check((req) => {
-                    expect(req.queryParams?.from).toEqual("old");
-                    expect(req.queryParams?.to).toEqual("new");
-                })
-                .respond(200, response);
             await httpBackend.flush("");
             expect(await prom).toStrictEqual(response);
         });
@@ -1057,80 +743,6 @@ describe("MatrixClient", function () {
         });
     });
 
-    describe("deleteRoomTag", () => {
-        it("should hit the expected API endpoint", async () => {
-            const response = {};
-            const prom = client.deleteRoomTag("!roomId:server", "u.tag");
-            const url = `/user/${encodeURIComponent(userId)}/rooms/${encodeURIComponent("!roomId:server")}/tags/u.tag`;
-            httpBackend.when("DELETE", url).respond(200, response);
-            await httpBackend.flush("");
-            expect(await prom).toStrictEqual(response);
-        });
-    });
-
-    describe("getRoomTags", () => {
-        it("should hit the expected API endpoint", async () => {
-            const response = {
-                tags: {
-                    "u.tag": {
-                        order: 0.5,
-                    },
-                },
-            };
-
-            const prom = client.getRoomTags("!roomId:server");
-            const url = `/user/${encodeURIComponent(userId)}/rooms/${encodeURIComponent("!roomId:server")}/tags`;
-            httpBackend.when("GET", url).respond(200, response);
-            await httpBackend.flush("");
-            expect(await prom).toStrictEqual(response);
-        });
-    });
-
-    describe("requestRegisterEmailToken", () => {
-        it("should hit the expected API endpoint", async () => {
-            const response = {
-                sid: "random_sid",
-                submit_url: "https://foobar.matrix/_matrix/matrix",
-            };
-
-            const prom = client.requestRegisterEmailToken("bob@email", "secret", 1);
-            httpBackend
-                .when("POST", "/register/email/requestToken")
-                .check((req) => {
-                    expect(req.data).toStrictEqual({
-                        email: "bob@email",
-                        client_secret: "secret",
-                        send_attempt: 1,
-                    });
-                })
-                .respond(200, response);
-            await httpBackend.flush("");
-            expect(await prom).toStrictEqual(response);
-        });
-    });
-
-    describe("inviteByThreePid", () => {
-        it("should supply an id_access_token", async () => {
-            const targetEmail = "gerald@example.org";
-
-            httpBackend
-                .when("POST", "/invite")
-                .check((req) => {
-                    expect(req.data).toStrictEqual({
-                        id_server: idServerDomain,
-                        id_access_token: identityAccessToken,
-                        medium: "email",
-                        address: targetEmail,
-                    });
-                })
-                .respond(200, {});
-
-            const prom = client.inviteByThreePid("!room:example.org", "email", targetEmail);
-            await httpBackend.flush("");
-            await prom; // returns empty object, so no validation needed
-        });
-    });
-
     describe("createRoom", () => {
         it("should populate id_access_token on 3pid invites", async () => {
             const targetEmail = "gerald@example.org";
@@ -1169,25 +781,6 @@ describe("MatrixClient", function () {
         });
     });
 
-    describe("requestLoginToken", () => {
-        it("should hit the expected API endpoint with UIA", async () => {
-            const response = {};
-            const uiaData = {};
-            const prom = client.requestLoginToken(uiaData);
-            httpBackend.when("POST", "/v1/login/get_token", { auth: uiaData }).respond(200, response);
-            await httpBackend.flush("");
-            expect(await prom).toStrictEqual(response);
-        });
-
-        it("should hit the expected API endpoint without UIA", async () => {
-            const response = { login_token: "xyz", expires_in_ms: 5000 };
-            const prom = client.requestLoginToken();
-            httpBackend.when("POST", "/v1/login/get_token", {}).respond(200, response);
-            await httpBackend.flush("");
-            expect(await prom).toStrictEqual(response);
-        });
-    });
-
     describe("logout", () => {
         it("should abort pending requests when called with stopClient=true", async () => {
             httpBackend.when("POST", "/logout").respond(200, {});
@@ -1196,44 +789,6 @@ describe("MatrixClient", function () {
             client.logout(true);
             await httpBackend.flush(undefined);
             expect(fn).toHaveBeenCalled();
-        });
-    });
-
-    describe("sendHtmlEmote", () => {
-        it("should send valid html emote", async () => {
-            httpBackend
-                .when("PUT", "/send")
-                .check((req) => {
-                    expect(req.data).toStrictEqual({
-                        msgtype: "m.emote",
-                        body: "Body",
-                        formatted_body: "<h1>Body</h1>",
-                        format: "org.matrix.custom.html",
-                    });
-                })
-                .respond(200, { event_id: "$foobar" });
-            const prom = client.sendHtmlEmote("!room:server", "Body", "<h1>Body</h1>");
-            await httpBackend.flush(undefined);
-            await expect(prom).resolves.toStrictEqual({ event_id: "$foobar" });
-        });
-    });
-
-    describe("sendHtmlMessage", () => {
-        it("should send valid html message", async () => {
-            httpBackend
-                .when("PUT", "/send")
-                .check((req) => {
-                    expect(req.data).toStrictEqual({
-                        msgtype: "m.text",
-                        body: "Body",
-                        formatted_body: "<h1>Body</h1>",
-                        format: "org.matrix.custom.html",
-                    });
-                })
-                .respond(200, { event_id: "$foobar" });
-            const prom = client.sendHtmlMessage("!room:server", "Body", "<h1>Body</h1>");
-            await httpBackend.flush(undefined);
-            await expect(prom).resolves.toStrictEqual({ event_id: "$foobar" });
         });
     });
 
@@ -1281,111 +836,6 @@ describe("MatrixClient", function () {
             await httpBackend!.flushAllExpected();
 
             expect(await capsPromise).toEqual(capsObject);
-        });
-    });
-
-    describe("getCachedCapabilities", () => {
-        it("should return cached capabilities or undefined", async () => {
-            const capsObject = {
-                "m.change_password": false,
-            };
-
-            httpBackend!.when("GET", "/versions").respond(200, {});
-            httpBackend!.when("GET", "/pushrules").respond(200, {});
-            httpBackend!.when("POST", "/filter").respond(200, { filter_id: "a filter id" });
-            httpBackend.when("GET", "/capabilities").respond(200, {
-                capabilities: capsObject,
-            });
-
-            expect(client.getCachedCapabilities()).toBeUndefined();
-
-            client.startClient();
-
-            await httpBackend!.flushAllExpected();
-
-            expect(client.getCachedCapabilities()).toEqual(capsObject);
-        });
-    });
-
-    describe("fetchCapabilities", () => {
-        const capsObject = {
-            "m.change_password": false,
-        };
-
-        beforeEach(() => {
-            httpBackend.when("GET", "/capabilities").respond(200, {
-                capabilities: capsObject,
-            });
-        });
-
-        afterEach(() => {
-            vi.useRealTimers();
-        });
-
-        it("should always fetch capabilities and then cache", async () => {
-            const prom = client.fetchCapabilities();
-            await httpBackend.flushAllExpected();
-            const caps = await prom;
-
-            expect(caps).toEqual(capsObject);
-        });
-
-        it("should write-through the cache", async () => {
-            httpBackend!.when("GET", "/versions").respond(200, {});
-            httpBackend!.when("GET", "/pushrules").respond(200, {});
-            httpBackend!.when("POST", "/filter").respond(200, { filter_id: "a filter id" });
-
-            client.startClient();
-            await httpBackend!.flushAllExpected();
-
-            expect(client.getCachedCapabilities()).toEqual(capsObject);
-
-            const newCapsObject = {
-                "m.change_password": true,
-            };
-
-            httpBackend.when("GET", "/capabilities").respond(200, {
-                capabilities: newCapsObject,
-            });
-
-            const prom = client.fetchCapabilities();
-            await httpBackend.flushAllExpected();
-            await prom;
-
-            expect(client.getCachedCapabilities()).toEqual(newCapsObject);
-        });
-    });
-
-    describe("getTerms", () => {
-        it("should return Identity Server terms", async () => {
-            httpBackend.when("GET", "/terms").respond(200, { foo: "bar" });
-            const prom = client.getTerms(SERVICE_TYPES.IS, "http://identity.server");
-            await httpBackend.flushAllExpected();
-            await expect(prom).resolves.toEqual({ foo: "bar" });
-        });
-
-        it("should return Integrations Manager terms", async () => {
-            httpBackend.when("GET", "/terms").respond(200, { foo: "bar" });
-            const prom = client.getTerms(SERVICE_TYPES.IM, "http://im.server");
-            await httpBackend.flushAllExpected();
-            await expect(prom).resolves.toEqual({ foo: "bar" });
-        });
-    });
-
-    describe("agreeToTerms", () => {
-        it("should send `user_accepts` via body of POST request", async () => {
-            const terms = ["https://vector.im/notice-1"];
-
-            httpBackend
-                .when("POST", "/terms")
-                .check((req) => {
-                    expect(req.data.user_accepts).toStrictEqual(terms);
-                })
-                .respond(200, {});
-
-            const prom = client.agreeToTerms(SERVICE_TYPES.IS, "https://vector.im", "at", terms);
-            await httpBackend.flushAllExpected();
-            await prom;
         });
     });
 
@@ -1450,33 +900,6 @@ describe("MatrixClient", function () {
             expect(resp.user_id).toBe(userId);
             expect(client.getUserId()).toBe(userId);
             expect(client.http.opts.accessToken).toBe(token);
-        });
-    });
-
-    describe("registerWithIdentityServer", () => {
-        it("should pass data to POST request", async () => {
-            const token = {
-                access_token: "access_token",
-                token_type: "Bearer",
-                matrix_server_name: "server_name",
-                expires_in: 12345,
-            };
-
-            httpBackend
-                .when("POST", "/account/register")
-                .check((req) => {
-                    expect(req.data).toStrictEqual(token);
-                })
-                .respond(200, {
-                    access_token: "at",
-                    token: "tt",
-                });
-
-            const prom = client.registerWithIdentityServer(token);
-            await httpBackend.flushAllExpected();
-            const resp = await prom;
-            expect(resp.access_token).toBe("at");
-            expect(resp.token).toBe("tt");
         });
     });
 
@@ -1591,16 +1014,6 @@ describe("MatrixClient", function () {
         });
     });
 
-    describe("setSyncPresence", () => {
-        it("should pass calls through to the underlying sync api", () => {
-            const setPresence = vi.fn();
-            // @ts-ignore
-            client.syncApi = { setPresence };
-            client.setSyncPresence(SetPresence.Unavailable);
-            expect(setPresence).toHaveBeenCalledWith(SetPresence.Unavailable);
-        });
-    });
-
     describe("sendTyping", () => {
         // eslint-disable-next-line @vitest/expect-expect
         it("should bail early for guests", async () => {
@@ -1620,31 +1033,6 @@ describe("MatrixClient", function () {
                 })
                 .respond(200, {});
             await Promise.all([client.sendTyping("!room:server", true, 100), httpBackend.flushAllExpected()]);
-        });
-    });
-
-    describe("setGuestAccess", () => {
-        it("should set both guest access and history visibility if opts.allowRead=true", async () => {
-            httpBackend
-                .when("PUT", "/rooms/!room%3Aserver/state/m.room.guest_access/")
-                .check((req) => {
-                    expect(req.data).toEqual({
-                        guest_access: "forbidden",
-                    });
-                })
-                .respond(200, { event_id: "$event1" });
-            httpBackend
-                .when("PUT", "/rooms/!room%3Aserver/state/m.room.history_visibility/")
-                .check((req) => {
-                    expect(req.data).toEqual({
-                        history_visibility: "world_readable",
-                    });
-                })
-                .respond(200, { event_id: "$event2" });
-            await Promise.all([
-                client.setGuestAccess("!room:server", { allowRead: true, allowJoin: false }),
-                httpBackend.flushAllExpected(),
-            ]);
         });
     });
 
@@ -1673,239 +1061,6 @@ describe("MatrixClient", function () {
         });
     });
 
-    describe("addThreePidOnly", () => {
-        it("should make expected POST request", async () => {
-            httpBackend
-                .when("POST", "/_matrix/client/v3/account/3pid/add")
-                .check(function (req) {
-                    expect(req.data).toEqual({
-                        client_secret: "secret",
-                        sid: "sid",
-                    });
-                    expect(req.headers["Authorization"]).toBe("Bearer " + accessToken);
-                })
-                .respond(200, {});
-
-            await Promise.all([
-                client.addThreePidOnly({
-                    client_secret: "secret",
-                    sid: "sid",
-                }),
-                httpBackend.flushAllExpected(),
-            ]);
-        });
-    });
-
-    describe("bindThreePid", () => {
-        it("should make expected POST request", async () => {
-            httpBackend
-                .when("POST", "/_matrix/client/v3/account/3pid/bind")
-                .check(function (req) {
-                    expect(req.data).toEqual({
-                        client_secret: "secret",
-                        id_server: "server",
-                        id_access_token: "token",
-                        sid: "sid",
-                    });
-                    expect(req.headers["Authorization"]).toBe("Bearer " + accessToken);
-                })
-                .respond(200, {});
-
-            await Promise.all([
-                client.bindThreePid({
-                    client_secret: "secret",
-                    id_server: "server",
-                    id_access_token: "token",
-                    sid: "sid",
-                }),
-                httpBackend.flushAllExpected(),
-            ]);
-        });
-    });
-
-    describe("unbindThreePid", () => {
-        it("should make expected POST request", async () => {
-            httpBackend
-                .when("POST", "/_matrix/client/v3/account/3pid/unbind")
-                .check(function (req) {
-                    expect(req.data).toEqual({
-                        medium: "email",
-                        address: "alice@server.com",
-                        id_server: "identity.localhost",
-                    });
-                    expect(req.headers["Authorization"]).toBe("Bearer " + accessToken);
-                })
-                .respond(200, {});
-
-            await Promise.all([client.unbindThreePid("email", "alice@server.com"), httpBackend.flushAllExpected()]);
-        });
-    });
-
-    describe("getRoomSummary", () => {
-        const roomId = "!foo:bar";
-        const encodedRoomId = encodeURIComponent(roomId);
-
-        const commonFields: RoomSummary = {
-            room_id: roomId,
-            name: "My Room",
-            avatar_url: "",
-            topic: "My room topic",
-            world_readable: false,
-            guest_can_join: false,
-            num_joined_members: 1,
-            room_type: "",
-            join_rule: JoinRule.Knock,
-            membership: "leave",
-            canonical_alias: "#my-room:bar",
-        };
-
-        /** What the stable endpoint returns: the room version and encryption under their spec names. */
-        const roomSummary: RoomSummary = {
-            ...commonFields,
-            room_version: "6",
-            encryption: "algo",
-            allowed_room_ids: ["!space:bar"],
-        };
-
-        /** What older Synapse returns from the initial version of MSC3266: the prefixed fields only. */
-        const unstableRoomSummary: RoomSummary = {
-            ...commonFields,
-            "im.nheko.summary.room_version": "6",
-            "im.nheko.summary.encryption": "algo",
-        };
-
-        const stablePrefix = "/_matrix/client/v1/";
-        const stableSuffix = `room_summary/${encodedRoomId}`;
-        const prefix = "/_matrix/client/unstable/im.nheko.summary/";
-        const suffix = `summary/${encodedRoomId}`;
-
-        const errorUnrecogStatus = 404;
-        const errorUnrecogBody = {
-            errcode: "M_UNRECOGNIZED",
-            error: "Unsupported endpoint",
-        };
-
-        const errorBadreqStatus = 400;
-        const errorBadreqBody = {
-            errcode: "M_UNKNOWN",
-            error: "Invalid request",
-        };
-
-        const errorNotFoundStatus = 404;
-        const errorNotFoundBody = {
-            errcode: "M_NOT_FOUND",
-            error: "Room not found",
-        };
-
-        /**
-         * Stub the (cached) `/versions` lookup that `getRoomSummary` makes to pick an endpoint.
-         * MSC3266 was stabilised in Matrix 1.15, so a v1.14 server only has the unstable endpoint.
-         */
-        function expectVersions(versions: string[], unstableFeatures: Record<string, boolean> = {}): void {
-            httpBackend
-                .when("GET", "/_matrix/client/versions")
-                .respond(200, { versions, unstable_features: unstableFeatures });
-        }
-
-        it("should respond with a valid room summary object", async () => {
-            expectVersions(["v1.14", "v1.15"]);
-            httpBackend
-                .when("GET", stablePrefix + stableSuffix)
-                .check((req) => {
-                    expect(new URL(req.path).searchParams.getAll("via")).toEqual(["server1", "server2"]);
-                })
-                .respond(200, roomSummary);
-
-            await Promise.all([
-                expect(client.getRoomSummary(roomId, ["server1", "server2"])).resolves.toEqual(roomSummary),
-                httpBackend.flushAllExpected(),
-            ]);
-        });
-
-        it("should use the stable endpoint when only the unstable feature is advertised", async () => {
-            expectVersions(["v1.14"], { "org.matrix.msc3266": true });
-            httpBackend.when("GET", stablePrefix + stableSuffix).respond(200, roomSummary);
-
-            await Promise.all([
-                expect(client.getRoomSummary(roomId)).resolves.toEqual(roomSummary),
-                httpBackend.flushAllExpected(),
-            ]);
-        });
-
-        it("should use the unstable endpoint when neither is advertised", async () => {
-            expectVersions(["v1.14"]);
-            httpBackend
-                .when("GET", prefix + suffix)
-                .check((req) => {
-                    expect(new URL(req.path).searchParams.getAll("via")).toEqual(["server1"]);
-                })
-                .respond(200, unstableRoomSummary);
-
-            await Promise.all([
-                expect(client.getRoomSummary(roomId, ["server1"])).resolves.toEqual(unstableRoomSummary),
-                httpBackend.flushAllExpected(),
-            ]);
-            // The stable endpoint must not have been tried; an unmatched request would show up here.
-            httpBackend.verifyNoOutstandingRequests();
-        });
-
-        it("should not fall back when the room is not found", async () => {
-            expectVersions(["v1.15"]);
-            httpBackend.when("GET", stablePrefix + stableSuffix).respond(errorNotFoundStatus, errorNotFoundBody);
-
-            const prom = client.getRoomSummary(roomId).then(
-                function (response) {
-                    throw Error("request not failed");
-                },
-                function (error) {
-                    expect(error.httpStatus).toEqual(errorNotFoundStatus);
-                    expect(error.errcode).toEqual(errorNotFoundBody.errcode);
-                },
-            );
-
-            await Promise.all([prom, httpBackend.flushAllExpected()]);
-            // If the unstable endpoint had been tried, it would show up here.
-            httpBackend.verifyNoOutstandingRequests();
-        });
-
-        it("should respond to unsupported path with error", async () => {
-            expectVersions(["v1.14"]);
-            httpBackend.when("GET", prefix + suffix).respond(errorUnrecogStatus, errorUnrecogBody);
-
-            const prom = client.getRoomSummary(roomId).then(
-                function (response) {
-                    throw Error("request not failed");
-                },
-                function (error) {
-                    expect(error.httpStatus).toEqual(errorUnrecogStatus);
-                    expect(error.errcode).toEqual(errorUnrecogBody.errcode);
-                    expect(error.message).toEqual(`MatrixError: [${errorUnrecogStatus}] ${errorUnrecogBody.error}`);
-                },
-            );
-
-            await Promise.all([prom, httpBackend.flushAllExpected()]);
-        });
-
-        it("should respond to invalid path arguments with error", async () => {
-            expectVersions(["v1.15"]);
-            // M_UNKNOWN rather than M_UNRECOGNIZED, so no fallback fires.
-            httpBackend.when("GET", stablePrefix + "room_summary/").respond(errorBadreqStatus, errorBadreqBody);
-
-            const prom = client.getRoomSummary("notAroom").then(
-                function (response) {
-                    throw Error("request not failed");
-                },
-                function (error) {
-                    expect(error.httpStatus).toEqual(errorBadreqStatus);
-                    expect(error.errcode).toEqual(errorBadreqBody.errcode);
-                    expect(error.message).toEqual(`MatrixError: [${errorBadreqStatus}] ${errorBadreqBody.error}`);
-                },
-            );
-
-            await Promise.all([prom, httpBackend.flushAllExpected()]);
-        });
-    });
-
     describe("getDomain", () => {
         it("should return null if no userId is set", () => {
             const client = new MatrixClient({ baseUrl: "http://localhost" });
@@ -1916,43 +1071,10 @@ describe("MatrixClient", function () {
             expect(client.getDomain()).toBe("localhost");
         });
     });
-
-    describe("getUserIdLocalpart", () => {
-        it("should return null if no userId is set", () => {
-            const client = new MatrixClient({ baseUrl: "http://localhost" });
-            expect(client.getUserIdLocalpart()).toBeNull();
-        });
-
-        it("should return the localpart of the userId", () => {
-            expect(client.getUserIdLocalpart()).toBe("alice");
-        });
-    });
-
-    describe("setRoomMutePushRule", () => {
-        // eslint-disable-next-line @vitest/expect-expect
-        it("should set room push rule to muted", async () => {
-            const roomId = "!roomId:server";
-            const client = new MatrixClient({
-                baseUrl: "http://localhost",
-                fetchFn: httpBackend.fetchFn as typeof globalThis.fetch,
-            });
-            client.pushRules = {
-                global: {
-                    room: [{ rule_id: roomId, actions: [], default: false, enabled: false }],
-                },
-            };
-
-            const path = `/pushrules/global/room/${encodeURIComponent(roomId)}`;
-            httpBackend.when("DELETE", path).respond(200, {});
-            httpBackend.when("PUT", path).respond(200, {});
-            client.setRoomMutePushRule("global", roomId, true);
-            await httpBackend.flush("");
-        });
-    });
 });
 
 function withThreadId(event: MatrixEvent, newThreadId: string): MatrixEvent {
-    const ret = event.toSnapshot();
+    const ret = new MatrixEvent(JSON.parse(JSON.stringify(event.event)));
     ret.setThreadId(newThreadId);
     return ret;
 }

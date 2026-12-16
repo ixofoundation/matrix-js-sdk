@@ -20,8 +20,6 @@ limitations under the License.
 
 import * as utils from "../test-utils/test-utils";
 import { emitPromise, type IMessageOpts } from "../test-utils/test-utils";
-import { M_POLL_KIND_DISCLOSED, M_POLL_RESPONSE, M_POLL_START } from "../../src/@types/polls";
-import { PollStartEvent } from "../../src/extensible_events_v1/PollStartEvent";
 import {
     Direction,
     DuplicateStrategy,
@@ -40,7 +38,6 @@ import {
     MatrixEvent,
     MatrixEventEvent,
     PendingEventOrdering,
-    PollEvent,
     RelationType,
     RoomEvent,
     type RoomMember,
@@ -533,7 +530,7 @@ describe("Room", function () {
             // first add the local echo. This is done before the /send request is even sent.
             const txnId = "My_txn_id";
             room.addPendingEvent(localEvent, txnId);
-            expect(room.getEventForTxnId(txnId)).toEqual(localEvent);
+            expect(room["txnToEvent"].get(txnId)).toEqual(localEvent);
             expect(room.timeline.length).toEqual(1);
 
             // now the /send request returns the true event ID.
@@ -547,7 +544,7 @@ describe("Room", function () {
             // the duplicate strategy code should ensure we don't add a 2nd event to the live timeline
             expect(room.timeline.length).toEqual(1);
             // but without the event ID matching we will still have the local event in pending events
-            expect(room.getEventForTxnId(txnId)).toBeUndefined();
+            expect(room["txnToEvent"].get(txnId)).toBeUndefined();
         });
 
         it("should be able to update local echo without a txn ID (/sync then /send)", async function () {
@@ -566,7 +563,7 @@ describe("Room", function () {
 
             // first add the local echo. This is done before the /send request is even sent.
             room.addPendingEvent(localEvent, txnId);
-            expect(room.getEventForTxnId(txnId)).toEqual(localEvent);
+            expect(room["txnToEvent"].get(txnId)).toEqual(localEvent);
             expect(room.timeline.length).toEqual(1);
 
             // now the /sync returns the remoteEvent, it is impossible for the JS SDK to de-dupe this.
@@ -583,7 +580,7 @@ describe("Room", function () {
             // the 2nd event should be removed from the timeline.
             expect(room.timeline.length).toEqual(1);
             // but without the event ID matching we will still have the local event in pending events
-            expect(room.getEventForTxnId(txnId)).toBeUndefined();
+            expect(room["txnToEvent"].get(txnId)).toBeUndefined();
         });
 
         it("should correctly handle remote echoes from other devices", async () => {
@@ -1310,16 +1307,6 @@ describe("Room", function () {
                 });
                 room.recalculate();
                 expect(room.name).toEqual(nameB);
-            });
-
-            it("supports MSC4186 style heroes", () => {
-                const nameB = "Bertha Bobbington";
-                const nameC = "Clarissa Harissa";
-                addMember(userB, KnownMembership.Join, { name: nameB });
-                addMember(userC, KnownMembership.Join, { name: nameC });
-                room.setMSC4186SummaryData([{ user_id: userB }, { user_id: userC }], undefined, undefined);
-                room.recalculate();
-                expect(room.name).toEqual(`${nameB} and ${nameC}`);
             });
 
             it("reverts to empty room in case of self chat", function () {
@@ -2456,7 +2443,7 @@ describe("Room", function () {
     describe("getDefaultRoomName", function () {
         it("should return 'Empty room' if a user is the only member", function () {
             const room = new Room(roomId, new TestClient(userA).client, userA);
-            expect(room.getDefaultRoomName(userA)).toEqual("Empty room");
+            expect(room["calculateRoomName"](userA, true)).toEqual("Empty room");
         });
 
         it("should return a display name if one other member is in the room", async function () {
@@ -2480,7 +2467,7 @@ describe("Room", function () {
                 ],
                 { addToState: true },
             );
-            expect(room.getDefaultRoomName(userA)).toEqual("User B");
+            expect(room["calculateRoomName"](userA, true)).toEqual("User B");
         });
 
         it("should return a display name if one other member is banned", async function () {
@@ -2504,7 +2491,7 @@ describe("Room", function () {
                 ],
                 { addToState: true },
             );
-            expect(room.getDefaultRoomName(userA)).toEqual("Empty room (was User B)");
+            expect(room["calculateRoomName"](userA, true)).toEqual("Empty room (was User B)");
         });
 
         it("should return a display name if one other member is invited", async function () {
@@ -2528,7 +2515,7 @@ describe("Room", function () {
                 ],
                 { addToState: true },
             );
-            expect(room.getDefaultRoomName(userA)).toEqual("User B");
+            expect(room["calculateRoomName"](userA, true)).toEqual("User B");
         });
 
         it("should return 'Empty room (was User B)' if User B left the room", async function () {
@@ -2552,7 +2539,7 @@ describe("Room", function () {
                 ],
                 { addToState: true },
             );
-            expect(room.getDefaultRoomName(userA)).toEqual("Empty room (was User B)");
+            expect(room["calculateRoomName"](userA, true)).toEqual("Empty room (was User B)");
         });
 
         it("should return 'User B and User C' if in a room with two other users", async function () {
@@ -2583,7 +2570,7 @@ describe("Room", function () {
                 ],
                 { addToState: true },
             );
-            expect(room.getDefaultRoomName(userA)).toEqual("User B and User C");
+            expect(room["calculateRoomName"](userA, true)).toEqual("User B and User C");
         });
 
         it("should return 'User B and 2 others' if in a room with three other users", async function () {
@@ -2621,7 +2608,32 @@ describe("Room", function () {
                 ],
                 { addToState: true },
             );
-            expect(room.getDefaultRoomName(userA)).toEqual("User B and 2 others");
+            expect(room["calculateRoomName"](userA, true)).toEqual("User B and 2 others");
+        });
+
+        // Without heroes the other members are ordered by user id with the default collation (Intl.Collator), not
+        // by UTF-16 code units: "@Zed" sorts after "@alice" here. The fork compares with localeCompare(), which is
+        // specified to use the same collation.
+        it("orders members without heroes by locale collation of their user ids", async function () {
+            const others = ["@Zed:hs", "@alice:hs", "@a.b:hs", "@a_b:hs", "@ab:hs", "@ébc:hs", "@A-c:hs"];
+            const collated = [...others].sort(new Intl.Collator().compare);
+            expect(collated[0]).not.toEqual([...others].sort()[0]); // the two orders differ for these ids
+            const room = new Room(roomId, new TestClient(userA).client, userA);
+            await room.addLiveEvents(
+                [userA, ...others].map((user) =>
+                    utils.mkMembership({
+                        user,
+                        mship: KnownMembership.Join,
+                        room: roomId,
+                        event: true,
+                        name: `Name ${user.slice(1, -3)}`,
+                    }),
+                ),
+                { addToState: true },
+            );
+            expect(room["calculateRoomName"](userA, true)).toEqual(
+                `Name ${collated[0].slice(1, -3)} and ${others.length - 1} others`,
+            );
         });
     });
 
@@ -2656,7 +2668,7 @@ describe("Room", function () {
                 ],
                 { addToState: true },
             );
-            expect(room.getDefaultRoomName(userA)).toEqual("User B");
+            expect(room["calculateRoomName"](userA, true)).toEqual("User B");
         });
 
         it("should return a display name (default behaviour) if service members is a number (invalid)", async function () {
@@ -2689,7 +2701,7 @@ describe("Room", function () {
                 ],
                 { addToState: true },
             );
-            expect(room.getDefaultRoomName(userA)).toEqual("User B");
+            expect(room["calculateRoomName"](userA, true)).toEqual("User B");
         });
 
         it("should return a display name (default behaviour) if service members is a string (invalid)", async function () {
@@ -2722,7 +2734,7 @@ describe("Room", function () {
                 ],
                 { addToState: true },
             );
-            expect(room.getDefaultRoomName(userA)).toEqual("User B");
+            expect(room["calculateRoomName"](userA, true)).toEqual("User B");
         });
 
         it("should return 'Empty room' if the only other member is a functional member", async function () {
@@ -2755,7 +2767,7 @@ describe("Room", function () {
                 ],
                 { addToState: true },
             );
-            expect(room.getDefaultRoomName(userA)).toEqual("Empty room");
+            expect(room["calculateRoomName"](userA, true)).toEqual("Empty room");
         });
 
         it("should return 'User B' if User B is the only other member who isn't a functional member", async function () {
@@ -2796,7 +2808,7 @@ describe("Room", function () {
                 ],
                 { addToState: true },
             );
-            expect(room.getDefaultRoomName(userA)).toEqual("User B");
+            expect(room["calculateRoomName"](userA, true)).toEqual("User B");
         });
 
         it("should return 'Empty room' if all other members are functional members", async function () {
@@ -2837,7 +2849,7 @@ describe("Room", function () {
                 ],
                 { addToState: true },
             );
-            expect(room.getDefaultRoomName(userA)).toEqual("Empty room");
+            expect(room["calculateRoomName"](userA, true)).toEqual("Empty room");
         });
 
         it("should not break if an unjoined user is marked as a service user", async function () {
@@ -2871,7 +2883,7 @@ describe("Room", function () {
                 ],
                 { addToState: true },
             );
-            expect(room.getDefaultRoomName(userA)).toEqual("User B");
+            expect(room["calculateRoomName"](userA, true)).toEqual("User B");
         });
     });
 
@@ -3748,23 +3760,10 @@ describe("Room", function () {
             room.setThreadUnreadNotificationCount("123", NotificationCountType.Total, 666);
             room.setThreadUnreadNotificationCount("123", NotificationCountType.Highlight, 123);
 
-            expect(room.threadsAggregateNotificationType).toBe(NotificationCountType.Highlight);
-
             room.resetThreadUnreadNotificationCountFromSync();
-
-            expect(room.threadsAggregateNotificationType).toBe(null);
 
             expect(room.getThreadUnreadNotificationCount("123", NotificationCountType.Total)).toBe(0);
             expect(room.getThreadUnreadNotificationCount("123", NotificationCountType.Highlight)).toBe(0);
-        });
-
-        it("sets the room threads notification type", () => {
-            room.setThreadUnreadNotificationCount("123", NotificationCountType.Total, 666);
-            expect(room.threadsAggregateNotificationType).toBe(NotificationCountType.Total);
-            room.setThreadUnreadNotificationCount("123", NotificationCountType.Highlight, 123);
-            expect(room.threadsAggregateNotificationType).toBe(NotificationCountType.Highlight);
-            room.setThreadUnreadNotificationCount("123", NotificationCountType.Total, 333);
-            expect(room.threadsAggregateNotificationType).toBe(NotificationCountType.Highlight);
         });
 
         it("emits event on notifications reset", () => {
@@ -3803,63 +3802,6 @@ describe("Room", function () {
             room.resetThreadUnreadNotificationCountFromSync();
 
             expect(room.hasThreadUnreadNotification()).toBe(false);
-        });
-    });
-
-    describe("threadsAggregateNotificationType", () => {
-        it("defaults to null", () => {
-            expect(room.threadsAggregateNotificationType).toBeNull();
-        });
-
-        it("counts multiple threads", () => {
-            room.setThreadUnreadNotificationCount("$123", NotificationCountType.Total, 1);
-            expect(room.threadsAggregateNotificationType).toBe(NotificationCountType.Total);
-
-            room.setThreadUnreadNotificationCount("$456", NotificationCountType.Total, 1);
-            expect(room.threadsAggregateNotificationType).toBe(NotificationCountType.Total);
-
-            room.setThreadUnreadNotificationCount("$123", NotificationCountType.Highlight, 1);
-            expect(room.threadsAggregateNotificationType).toBe(NotificationCountType.Highlight);
-
-            room.setThreadUnreadNotificationCount("$123", NotificationCountType.Highlight, 0);
-            expect(room.threadsAggregateNotificationType).toBe(NotificationCountType.Total);
-        });
-
-        it("allows reset", () => {
-            room.setThreadUnreadNotificationCount("$123", NotificationCountType.Total, 1);
-            room.setThreadUnreadNotificationCount("$456", NotificationCountType.Total, 1);
-            expect(room.threadsAggregateNotificationType).toBe(NotificationCountType.Total);
-
-            room.resetThreadUnreadNotificationCountFromSync();
-
-            expect(room.threadsAggregateNotificationType).toBeNull();
-        });
-
-        it("retains highlight for encrypted rooms on reset", () => {
-            room.hasEncryptionStateEvent = vi.fn().mockReturnValue(true);
-
-            room.setThreadUnreadNotificationCount("$123", NotificationCountType.Total, 2);
-            room.setThreadUnreadNotificationCount("$456", NotificationCountType.Total, 1);
-            room.setThreadUnreadNotificationCount("$123", NotificationCountType.Highlight, 1);
-            expect(room.threadsAggregateNotificationType).toBe(NotificationCountType.Highlight);
-
-            room.resetThreadUnreadNotificationCountFromSync();
-
-            expect(room.threadsAggregateNotificationType).toBe(NotificationCountType.Highlight);
-        });
-
-        it("resets highlight for unencrypted rooms on reset", () => {
-            room.hasEncryptionStateEvent = vi.fn().mockReturnValue(false);
-
-            room.setThreadUnreadNotificationCount("$123", NotificationCountType.Total, 2);
-            room.setThreadUnreadNotificationCount("$456", NotificationCountType.Total, 1);
-            room.setThreadUnreadNotificationCount("$123", NotificationCountType.Highlight, 1);
-            expect(room.threadsAggregateNotificationType).toBe(NotificationCountType.Highlight);
-
-            room.resetThreadUnreadNotificationCountFromSync();
-
-            expect(room.threadsAggregateNotificationType).toBe(null);
-            expect(room.getThreadUnreadNotificationCount("$123", NotificationCountType.Highlight)).toBe(0);
         });
     });
 
@@ -3907,175 +3849,6 @@ describe("Room", function () {
     describe("getBlacklistUnverifiedDevices", () => {
         it("defaults to null", () => {
             expect(room.getBlacklistUnverifiedDevices()).toBeNull();
-        });
-
-        it("is updated by setBlacklistUnverifiedDevices", () => {
-            room.setBlacklistUnverifiedDevices(false);
-            expect(room.getBlacklistUnverifiedDevices()).toBe(false);
-        });
-    });
-
-    describe("processPollEvents()", () => {
-        let room: Room;
-        let client: MatrixClient;
-
-        beforeEach(() => {
-            client = getMockClientWithEventEmitter({
-                decryptEventIfNeeded: vi.fn(),
-            });
-            room = new Room(roomId, client, userA);
-            vi.spyOn(room, "emit").mockClear();
-        });
-
-        const makePollStart = (id: string): MatrixEvent => {
-            const event = new MatrixEvent({
-                ...PollStartEvent.from("What?", ["a", "b"], M_POLL_KIND_DISCLOSED.name).serialize(),
-                room_id: roomId,
-            });
-            event.event.event_id = id;
-            return event;
-        };
-
-        it("adds poll models to room state for a poll start event", async () => {
-            const pollStartEvent = makePollStart("1");
-            const events = [pollStartEvent];
-
-            await room.processPollEvents(events);
-            expect(client.decryptEventIfNeeded).toHaveBeenCalledWith(pollStartEvent);
-            const pollInstance = room.polls.get(pollStartEvent.getId()!);
-            expect(pollInstance).toBeTruthy();
-
-            expect(room.emit).toHaveBeenCalledWith(PollEvent.New, pollInstance);
-        });
-
-        it("does not add a poll model for a poll start event without poll content", async () => {
-            const event = new MatrixEvent({ type: M_POLL_START.name, content: {}, room_id: roomId, event_id: "$x" });
-
-            await room.processPollEvents([event]);
-
-            expect(room.polls.get("$x")).toBeUndefined();
-            expect(room.emit).not.toHaveBeenCalledWith(PollEvent.New, expect.anything());
-        });
-
-        it("keeps the existing poll model when a poll start event is processed again", async () => {
-            const pollStartEvent = makePollStart("1");
-            await room.processPollEvents([pollStartEvent]);
-            const poll = room.polls.get(pollStartEvent.getId()!)!;
-            vi.spyOn(poll, "onNewRelation");
-
-            // process the poll start event again
-            await room.processPollEvents([pollStartEvent]);
-
-            expect(room.polls.get(pollStartEvent.getId()!)).toBe(poll);
-            expect(vi.mocked(room.emit).mock.calls.filter(([name]) => name === PollEvent.New)).toHaveLength(1);
-
-            // new responses still reach the existing poll
-            const pollResponseEvent = new MatrixEvent({
-                type: M_POLL_RESPONSE.name,
-                content: {
-                    "m.relates_to": {
-                        rel_type: RelationType.Reference,
-                        event_id: pollStartEvent.getId(),
-                    },
-                },
-            });
-            await room.processPollEvents([pollResponseEvent]);
-            expect(poll.onNewRelation).toHaveBeenCalledWith(pollResponseEvent);
-        });
-
-        it("adds related events to poll models and log errors", async () => {
-            const pollStartEvent = makePollStart("1");
-            const pollStartEvent2 = makePollStart("2");
-            const events = [pollStartEvent, pollStartEvent2];
-            const pollResponseEvent = new MatrixEvent({
-                type: M_POLL_RESPONSE.name,
-                content: {
-                    "m.relates_to": {
-                        rel_type: RelationType.Reference,
-                        event_id: pollStartEvent.getId(),
-                    },
-                },
-            });
-
-            const messageEvent = new MatrixEvent({
-                type: "m.room.messsage",
-                content: {
-                    text: "hello",
-                },
-            });
-
-            const errorEvent = new MatrixEvent({
-                type: M_POLL_START.name,
-                content: {
-                    text: "Error!!!!",
-                },
-            });
-
-            const error = new Error("Test error");
-
-            vi.mocked(client.decryptEventIfNeeded).mockImplementation(async (event: MatrixEvent) => {
-                if (event === errorEvent) throw error;
-            });
-
-            // init poll
-            await room.processPollEvents(events);
-
-            const poll = room.polls.get(pollStartEvent.getId()!)!;
-            const poll2 = room.polls.get(pollStartEvent2.getId()!)!;
-            vi.spyOn(poll, "onNewRelation");
-            vi.spyOn(poll2, "onNewRelation");
-
-            await room.processPollEvents([errorEvent, messageEvent, pollResponseEvent]);
-
-            // only called for relevant event
-            expect(poll.onNewRelation).toHaveBeenCalledTimes(1);
-            expect(poll.onNewRelation).toHaveBeenCalledWith(pollResponseEvent);
-
-            // only called on poll with relation
-            expect(poll2.onNewRelation).not.toHaveBeenCalled();
-
-            expect(logger.warn).toHaveBeenCalledWith("Error processing poll event", errorEvent.getId(), error);
-        });
-
-        it("should retry on decryption", async () => {
-            const pollStartEventId = "poll1";
-            const pollStartEvent = makePollStart(pollStartEventId);
-            // simulate decryption failure
-            const isDecryptionFailureSpy = vi.spyOn(pollStartEvent, "isDecryptionFailure").mockReturnValue(true);
-
-            await room.processPollEvents([pollStartEvent]);
-            // do not expect a poll to show up for the room
-            expect(room.polls.get(pollStartEventId)).toBeUndefined();
-
-            // now emit a Decrypted event but keep the decryption failure
-            pollStartEvent.emit(MatrixEventEvent.Decrypted, pollStartEvent);
-            // still do not expect a poll to show up for the room
-            expect(room.polls.get(pollStartEventId)).toBeUndefined();
-
-            // clear decryption failure and emit a Decrypted event again
-            isDecryptionFailureSpy.mockRestore();
-            pollStartEvent.emit(MatrixEventEvent.Decrypted, pollStartEvent);
-
-            // the poll should now show up in the room's polls
-            const poll = room.polls.get(pollStartEventId);
-            expect(poll?.pollId).toBe(pollStartEventId);
-        });
-
-        it("removes poll from state when redacted", async () => {
-            const pollStartEvent = makePollStart("1");
-            const events = [pollStartEvent];
-
-            await room.processPollEvents(events);
-
-            expect(room.polls.get(pollStartEvent.getId()!)).toBeTruthy();
-
-            const redactedEvent = new MatrixEvent({ type: "m.room.redaction" });
-            pollStartEvent.makeRedacted(redactedEvent, room);
-
-            await flushPromises();
-
-            // removed from poll state
-            expect(room.polls.get(pollStartEvent.getId()!)).toBeFalsy();
         });
     });
 
@@ -4300,49 +4073,6 @@ describe("Room", function () {
         });
     });
 
-    describe("getRecommendedVersion", () => {
-        it("returns the server's recommended version from capabilities", async () => {
-            const client = new TestClient(userA).client;
-            client.getCapabilities = vi.fn().mockReturnValue({
-                ["m.room_versions"]: {
-                    default: "1",
-                    available: ["1", "2"],
-                },
-            });
-            const room = new Room(roomId, client, userA);
-            expect(await room.getRecommendedVersion()).toEqual({
-                version: "1",
-                needsUpgrade: false,
-                urgent: false,
-            });
-        });
-
-        it("force-refreshes versions to make sure an upgrade is necessary", async () => {
-            const client = new TestClient(userA).client;
-            client.getCapabilities = vi.fn().mockReturnValue({
-                ["m.room_versions"]: {
-                    default: "5",
-                    available: ["5"],
-                },
-            });
-
-            client.fetchCapabilities = vi.fn().mockResolvedValue({
-                ["m.room_versions"]: {
-                    default: "1",
-                    available: ["1"],
-                },
-            });
-
-            const room = new Room(roomId, client, userA);
-            expect(await room.getRecommendedVersion()).toEqual({
-                version: "1",
-                needsUpgrade: false,
-                urgent: false,
-            });
-            expect(client.fetchCapabilities).toHaveBeenCalled();
-        });
-    });
-
     describe("getOrCreateFilteredTimelineSet", () => {
         it("should locally filter events if prepopulateTimeline=true", () => {
             room.addLiveEvents(
@@ -4401,11 +4131,6 @@ describe("Room", function () {
             expect(filteredEvents).toHaveLength(1);
             expect(filteredEvents[0].getContent().body).toEqual("ev2");
         });
-    });
-
-    it("saves and retrieves the bump stamp", () => {
-        room.setBumpStamp(123456789);
-        expect(room.getBumpStamp()).toEqual(123456789);
     });
 
     describe("_unstable_addStickyEvents", () => {

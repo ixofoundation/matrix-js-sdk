@@ -223,4 +223,53 @@ describe("compileGlob", () => {
             );
         }
     });
+
+    describe("case folding of input characters", () => {
+        // A 64 KB body made of more distinct letters than a small memo holds: 12,000 BMP code points from U+0100
+        // (no surrogates) and 4,000 from plane 1, so each one's case folding is needed again only after many others.
+        const distinct: string[] = [];
+        for (let cp = 0x100; distinct.length < 12_000; cp++) {
+            if (cp < 0xd800 || cp > 0xdfff) distinct.push(String.fromCodePoint(cp));
+        }
+        for (let cp = 0x10000; cp < 0x10000 + 4_000; cp++) distinct.push(String.fromCodePoint(cp));
+        const N = 65_536;
+        const hostileBody = distinct.join("").repeat(4).slice(0, N);
+        const asciiBody = "ab cd_".repeat(Math.ceil(N / 6)).slice(0, N);
+        const pattern = "*?".repeat(127) + "*";
+
+        it("uses the runtime's case mapping at most once per input code point", () => {
+            const glob = compileGlob(pattern, OPTIONS.whole);
+            expect(glob.test(hostileBody)).toBe(true);
+            const upper = vi.spyOn(String.prototype, "toUpperCase");
+            const lower = vi.spyOn(String.prototype, "toLowerCase");
+            try {
+                expect(glob.test(hostileBody)).toBe(true);
+                expect(upper).not.toHaveBeenCalled();
+                expect(lower).not.toHaveBeenCalled();
+            } finally {
+                upper.mockRestore();
+                lower.mockRestore();
+            }
+        });
+
+        it("is about as fast on a body of distinct non-ASCII letters as on ASCII text", () => {
+            // Same pattern, same length: the automaton does the same work, so the folding is the difference. With
+            // the folding memoised in a small cache that is emptied when full, the hostile body was 5 to 6 times
+            // slower (fastest of many runs); with the table it is about 1.1 times. The bound is loose so a loaded
+            // machine cannot flake it; each side takes its fastest of several interleaved runs.
+            const glob = compileGlob(pattern, OPTIONS.whole);
+            const time = (input: string): number => {
+                const start = performance.now();
+                glob.test(input);
+                return performance.now() - start;
+            };
+            let hostile = Infinity;
+            let ascii = Infinity;
+            for (let i = 0; i < 9; i++) {
+                hostile = Math.min(hostile, time(hostileBody));
+                ascii = Math.min(ascii, time(asciiBody));
+            }
+            expect(hostile).toBeLessThan(4 * ascii);
+        });
+    });
 });

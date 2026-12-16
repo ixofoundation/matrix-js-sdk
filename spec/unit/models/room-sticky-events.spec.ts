@@ -262,22 +262,6 @@ describe("RoomStickyEvents", () => {
         });
     });
 
-    describe("getUnkeyedStickyEvent", () => {
-        it("should have zero sticky events", () => {
-            expect(stickyEvents.getUnkeyedStickyEvent(stickyEvent.sender, stickyEvent.type)).toEqual([]);
-        });
-        it("should return a sticky event", () => {
-            const ev = new MatrixEvent({
-                ...stickyEvent,
-                content: {
-                    msc4354_sticky_key: undefined,
-                },
-            });
-            stickyEvents.addStickyEvents([ev]);
-            expect(stickyEvents.getUnkeyedStickyEvent(stickyEvent.sender, stickyEvent.type)).toEqual([ev]);
-        });
-    });
-
     describe("cleanExpiredStickyEvents", () => {
         beforeAll(() => {
             vi.useFakeTimers();

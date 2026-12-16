@@ -29,9 +29,10 @@ import {
     UNSIGNED_THREAD_ID_FIELD,
     UNSIGNED_MEMBERSHIP_FIELD,
 } from "../@types/event.ts";
-import { deepSortedObjectEntries, internaliseString } from "../utils.ts";
+import { internaliseString } from "../utils.ts";
 import { type RoomMember } from "./room-member.ts";
-import { type Thread, THREAD_RELATION_TYPE, ThreadEvent, type ThreadEventHandlerMap } from "./thread.ts";
+import { type Thread, type ThreadEventHandlerMap } from "./thread.ts";
+import { THREAD_RELATION_TYPE, ThreadEvent } from "./thread-constants.ts";
 import { type IActionsObject } from "../pushprocessor.ts";
 import { TypedReEmitter } from "../ReEmitter.ts";
 import { type MatrixError } from "../http-api/index.ts";
@@ -45,9 +46,9 @@ import { type Membership } from "../@types/membership.ts";
 import { DecryptionFailureCode } from "../crypto-api/index.ts";
 import { type RoomState } from "./room-state.ts";
 import { type EmptyObject } from "../@types/common.ts";
-import { type ExtensibleEvent } from "../extensible_events_v1/ExtensibleEvent.ts";
-import { parsePollEvent } from "../extensible_events_v1/parse.ts";
 import { isValidStickyDuration, isValidStickyTtl, MAX_STICKY_DURATION_MS } from "./sticky.ts";
+import { MatrixEventEvent } from "./event-constants.ts";
+export { MatrixEventEvent } from "./event-constants.ts";
 
 export { EventStatus } from "./event-status.ts";
 export { MAX_STICKY_DURATION_MS, isValidStickyDuration, isValidStickyTtl } from "./sticky.ts";
@@ -167,11 +168,6 @@ export interface IClearEvent {
     unsigned?: IUnsigned;
 }
 
-interface IKeyRequestRecipient {
-    userId: string;
-    deviceId: "*" | string;
-}
-
 export interface IDecryptOptions {
     /** Whether to emit {@link MatrixEventEvent.Decrypted} events on successful decryption. Defaults to true.
      */
@@ -214,29 +210,7 @@ export interface IMessageVisibilityHidden {
     readonly reason: string | null;
 }
 // A singleton implementing `IMessageVisibilityVisible`.
-const MESSAGE_VISIBLE: IMessageVisibilityVisible = Object.freeze({ visible: true });
-
-export enum MatrixEventEvent {
-    /**
-     * An event has been decrypted, or we have failed to decrypt it.
-     *
-     * The payload consists of:
-     *
-     *  * `event` - The {@link MatrixEvent} which we attempted to decrypt.
-     *
-     *  * `err` - The error that occurred during decryption, or `undefined` if no error occurred.
-     *     Avoid use of this: {@link MatrixEvent.decryptionFailureReason} is more useful.
-     */
-    Decrypted = "Event.decrypted",
-
-    BeforeRedaction = "Event.beforeRedaction",
-    VisibilityChange = "Event.visibilityChange",
-    LocalEventIdReplaced = "Event.localEventIdReplaced",
-    Status = "Event.status",
-    Replaced = "Event.replaced",
-    RelationsCreated = "Event.relationsCreated",
-    SentinelUpdated = "Event.sentinelUpdated",
-}
+const MESSAGE_VISIBLE: IMessageVisibilityVisible = /*#__PURE__*/ Object.freeze({ visible: true });
 
 export type MatrixEventEmittedEvents = MatrixEventEvent | ThreadEvent.Update;
 
@@ -265,31 +239,8 @@ export class MatrixEvent extends TypedEventEmitter<MatrixEventEmittedEvents, Mat
     */
     private visibility: MessageVisibility = MESSAGE_VISIBLE;
 
-    // Not all events will be extensible-event compatible, so cache a flag in
-    // addition to a falsy cached event value. We check the flag later on in
-    // a public getter to decide if the cache is valid.
-    private _hasCachedExtEv = false;
-    private _cachedExtEv?: ExtensibleEvent = undefined;
-
     /** If we failed to decrypt this event, the reason for the failure. Otherwise, `null`. */
     private _decryptionFailureReason: DecryptionFailureCode | null = null;
-
-    /* curve25519 key which we believe belongs to the sender of the event. See
-     * getSenderKey()
-     */
-    private senderCurve25519Key: string | null = null;
-
-    /* ed25519 key which the sender of this event (for olm) or the creator of
-     * the megolm session (for megolm) claims to own. See getClaimedEd25519Key()
-     */
-    private claimedEd25519Key: string | null = null;
-
-    /**
-     * If another user forwarded the key to this message
-     * (eg via [MSC4268](https://github.com/matrix-org/matrix-spec-proposals/pull/4268)),
-     * the ID of that user.
-     */
-    private keyForwardedBy?: string;
 
     /* if we have a process decrypting this event, a Promise which resolves
      * when it is finished. Normally null.
@@ -405,7 +356,9 @@ export class MatrixEvent extends TypedEventEmitter<MatrixEventEmittedEvents, Mat
      */
     public forwardLooking = true;
 
-    private readonly reEmitter: TypedReEmitter<MatrixEventEmittedEvents, MatrixEventHandlerMap>;
+    // ixo fork: created on first use (only threaded events need it). One ReEmitter (and its WeakMap) per event was
+    // a measurable share of sync CPU and memory.
+    private reEmitter?: TypedReEmitter<MatrixEventEmittedEvents, MatrixEventHandlerMap>;
 
     /**
      * The timestamp for when this event should expire, in milliseconds.
@@ -459,7 +412,6 @@ export class MatrixEvent extends TypedEventEmitter<MatrixEventEmittedEvents, Mat
         const age = this.getAge();
         const now = Date.now();
         this.localTimestamp = age !== undefined ? now - age : (this.getTs() ?? now);
-        this.reEmitter = new TypedReEmitter(this);
         if (this.unstableStickyInfo) {
             if (this.unstableStickyInfo.duration_ttl_ms !== undefined) {
                 this.unstableStickyExpiresAt = now + this.unstableStickyInfo.duration_ttl_ms;
@@ -468,27 +420,6 @@ export class MatrixEvent extends TypedEventEmitter<MatrixEventEmittedEvents, Mat
                 this.unstableStickyExpiresAt = Math.min(now, this.getTs()) + this.unstableStickyInfo.duration_ms;
             }
         }
-    }
-
-    /**
-     * Unstable getter to try and get an extensible event. Note that this might
-     * return a falsy value if the event could not be parsed as an extensible
-     * event.
-     *
-     * Only poll events (start, response and end) are parsed; every other event gives `undefined`.
-     *
-     * @deprecated Use stable functions where possible.
-     */
-    public get unstableExtensibleEvent(): ExtensibleEvent | undefined {
-        if (!this._hasCachedExtEv) {
-            this._cachedExtEv = parsePollEvent(this.getEffectiveEvent()) ?? undefined;
-        }
-        return this._cachedExtEv;
-    }
-
-    private invalidateExtensibleEvent(): void {
-        // just reset the flag - that'll trick the getter into parsing a new event
-        this._hasCachedExtEv = false;
     }
 
     /**
@@ -740,16 +671,6 @@ export class MatrixEvent extends TypedEventEmitter<MatrixEventEmittedEvents, Mat
     }
 
     /**
-     * Get the age of the event when this function was called.
-     * This is the 'age' field adjusted according to how long this client has
-     * had the event.
-     * @returns The age of this event in milliseconds.
-     */
-    public getLocalAge(): number {
-        return Date.now() - this.localTimestamp;
-    }
-
-    /**
      * Get the event state_key if it has one. If necessary, this will perform
      * string-unpacking on the state key, as per MSC4362. This will return
      * <code>undefined</code> for message events.
@@ -803,13 +724,9 @@ export class MatrixEvent extends TypedEventEmitter<MatrixEventEmittedEvents, Mat
      *
      * @param cryptoContent - raw 'content' for the encrypted event.
      *
-     * @param senderCurve25519Key - curve25519 key to record for the
-     *   sender of this event.
-     *   See {@link MatrixEvent#getSenderKey}.
+     * @param senderCurve25519Key - unused (the legacy key getters were removed); kept so callers need no change.
      *
-     * @param claimedEd25519Key - claimed ed25519 key to record for the
-     *   sender if this event.
-     *   See {@link MatrixEvent#getClaimedEd25519Key}
+     * @param claimedEd25519Key - unused, as `senderCurve25519Key`.
      */
     public makeEncrypted(
         cryptoType: string,
@@ -825,8 +742,6 @@ export class MatrixEvent extends TypedEventEmitter<MatrixEventEmittedEvents, Mat
         };
         this.event.type = cryptoType;
         this.event.content = cryptoContent;
-        this.senderCurve25519Key = senderCurve25519Key;
-        this.claimedEd25519Key = claimedEd25519Key;
 
         // if this is a state event, pack cleartext type and statekey
         if (this.isState()) {
@@ -911,25 +826,6 @@ export class MatrixEvent extends TypedEventEmitter<MatrixEventEmittedEvents, Mat
 
         this.decryptionPromise = this.decryptionLoop(crypto, options);
         return this.decryptionPromise;
-    }
-
-    /**
-     * Calculate the recipients for keyshare requests.
-     *
-     * @param userId - the user who received this event.
-     *
-     * @returns array of recipients
-     */
-    public getKeyRequestRecipients(userId: string): IKeyRequestRecipient[] {
-        // send the request to all of our own devices
-        const recipients = [
-            {
-                userId,
-                deviceId: "*",
-            },
-        ];
-
-        return recipients;
     }
 
     private async decryptionLoop(crypto: CryptoBackend, options: IDecryptOptions = {}): Promise<void> {
@@ -1023,10 +919,6 @@ export class MatrixEvent extends TypedEventEmitter<MatrixEventEmittedEvents, Mat
      */
     private setClearData(decryptionResult: EventDecryptionResult): void {
         this.clearEvent = decryptionResult.clearEvent;
-        this.senderCurve25519Key = decryptionResult.senderCurve25519Key ?? null;
-        this.claimedEd25519Key = decryptionResult.claimedEd25519Key ?? null;
-        this.keyForwardedBy = decryptionResult.keyForwardedBy;
-        this.invalidateExtensibleEvent();
     }
 
     /**
@@ -1042,9 +934,6 @@ export class MatrixEvent extends TypedEventEmitter<MatrixEventEmittedEvents, Mat
                 body: `** Unable to decrypt: ${reason} **`,
             },
         };
-        this.senderCurve25519Key = null;
-        this.claimedEd25519Key = null;
-        this.invalidateExtensibleEvent();
     }
 
     /**
@@ -1063,84 +952,6 @@ export class MatrixEvent extends TypedEventEmitter<MatrixEventEmittedEvents, Mat
      */
     public isEncrypted(): boolean {
         return this.event.type === EventType.RoomMessageEncrypted;
-    }
-
-    /**
-     * The curve25519 key for the device that we think sent this event
-     *
-     * For an Olm-encrypted event, this is inferred directly from the DH
-     * exchange at the start of the session: the curve25519 key is involved in
-     * the DH exchange, so only a device which holds the private part of that
-     * key can establish such a session.
-     *
-     * For a megolm-encrypted event, it is inferred from the Olm message which
-     * established the megolm session
-     */
-    public getSenderKey(): string | null {
-        return this.senderCurve25519Key;
-    }
-
-    /**
-     * The additional keys the sender of this encrypted event claims to possess.
-     *
-     * Just a wrapper for #getClaimedEd25519Key (q.v.)
-     */
-    public getKeysClaimed(): Partial<Record<"ed25519", string>> {
-        if (!this.claimedEd25519Key) return {};
-
-        return {
-            ed25519: this.claimedEd25519Key,
-        };
-    }
-
-    /**
-     * Get the ed25519 the sender of this event claims to own.
-     *
-     * For Olm messages, this claim is encoded directly in the plaintext of the
-     * event itself. For megolm messages, it is implied by the m.room_key event
-     * which established the megolm session.
-     *
-     * Until we download the device list of the sender, it's just a claim: the
-     * device list gives a proof that the owner of the curve25519 key used for
-     * this event (and returned by #getSenderKey) also owns the ed25519 key by
-     * signing the public curve25519 key with the ed25519 key.
-     *
-     * In general, applications should not use this method directly, but should
-     * instead use {@link crypto-api!CryptoApi#getEncryptionInfoForEvent}.
-     */
-    public getClaimedEd25519Key(): string | null {
-        return this.claimedEd25519Key;
-    }
-
-    /**
-     *  Returns an empty array.
-     *
-     * Previously, this returned the chain of Curve25519 keys through which
-     * this session was forwarded, via `m.forwarded_room_key` events.
-     * However, that is not cryptographically reliable, and clients should not
-     * be using it.
-     *
-     * @see https://github.com/matrix-org/matrix-spec/issues/1089
-     * @deprecated
-     */
-    public getForwardingCurve25519KeyChain(): string[] {
-        return [];
-    }
-
-    /**
-     * @deprecated always returns false
-     */
-    public isKeySourceUntrusted(): false {
-        return false;
-    }
-
-    /**
-     * If another user forwarded the key to this message
-     * (eg via [MSC4268](https://github.com/matrix-org/matrix-spec-proposals/pull/4268)),
-     * get the ID of that user.
-     */
-    public getKeyForwardingUser(): string | undefined {
-        return this.keyForwardedBy;
     }
 
     public getUnsigned(): IUnsigned {
@@ -1206,18 +1017,6 @@ export class MatrixEvent extends TypedEventEmitter<MatrixEventEmittedEvents, Mat
     }
 
     /**
-     * Return instructions to display or hide the message.
-     *
-     * @returns Instructions determining whether the message
-     * should be displayed.
-     */
-    public messageVisibility(): MessageVisibility {
-        // Note: We may return `this.visibility` without fear, as
-        // this is a shallow frozen object.
-        return this.visibility;
-    }
-
-    /**
      * Update the content of an event in the same way it would be by the server
      * if it were redacted before it was sent to us
      *
@@ -1271,8 +1070,6 @@ export class MatrixEvent extends TypedEventEmitter<MatrixEventEmittedEvents, Mat
             this.moveAllRelatedToMainTimeline(room);
             redactionEvent.moveToMainTimeline(room);
         }
-
-        this.invalidateExtensibleEvent();
     }
 
     private moveAllRelatedToMainTimeline(room: Room): void {
@@ -1526,22 +1323,7 @@ export class MatrixEvent extends TypedEventEmitter<MatrixEventEmittedEvents, Mat
         if (this._replacingEvent !== newEvent) {
             this._replacingEvent = newEvent ?? null;
             this.emit(MatrixEventEvent.Replaced, this);
-            this.invalidateExtensibleEvent();
         }
-    }
-
-    /**
-     * Returns the status of any associated edit or redaction
-     * (not for reactions/annotations as their local echo doesn't affect the original event),
-     * or else the status of the event.
-     */
-    public getAssociatedStatus(): EventStatus | null {
-        if (this._replacingEvent) {
-            return this._replacingEvent.status;
-        } else if (this._localRedactionEvent) {
-            return this._localRedactionEvent.status;
-        }
-        return this.status;
     }
 
     public getServerAggregatedRelation<T>(relType: RelationType | string): T | undefined {
@@ -1567,29 +1349,6 @@ export class MatrixEvent extends TypedEventEmitter<MatrixEventEmittedEvents, Mat
      */
     public replacingEvent(): MatrixEvent | null {
         return this._replacingEvent;
-    }
-
-    /**
-     * Returns the origin_server_ts of the event replacing the content of this event, if any.
-     */
-    public replacingEventDate(): Date | undefined {
-        const replaceRelation = this.getServerAggregatedRelation<IAggregatedRelation>(RelationType.Replace);
-        if (replaceRelation) {
-            const ts = replaceRelation.origin_server_ts;
-            if (Number.isFinite(ts)) {
-                return new Date(ts);
-            }
-        } else if (this._replacingEvent) {
-            return this._replacingEvent.getDate() ?? undefined;
-        }
-    }
-
-    /**
-     * Returns the event that wants to redact this event, but hasn't been sent yet.
-     * @returns the event
-     */
-    public localRedactionEvent(): MatrixEvent | null {
-        return this._localRedactionEvent;
     }
 
     /**
@@ -1650,47 +1409,6 @@ export class MatrixEvent extends TypedEventEmitter<MatrixEventEmittedEvents, Mat
     }
 
     /**
-     * Get a copy/snapshot of this event. The returned copy will be loosely linked
-     * back to this instance, though will have "frozen" event information. Other
-     * properties of this MatrixEvent instance will be copied verbatim, which can
-     * mean they are in reference to this instance despite being on the copy too.
-     * The reference the snapshot uses does not change, however members aside from
-     * the underlying event will not be deeply cloned, thus may be mutated internally.
-     * For example, the sender profile will be copied over at snapshot time, and
-     * the sender profile internally may mutate without notice to the consumer.
-     *
-     * This is meant to be used to snapshot the event details themselves, not the
-     * features (such as sender) surrounding the event.
-     * @returns A snapshot of this event.
-     */
-    public toSnapshot(): MatrixEvent {
-        const ev = new MatrixEvent(JSON.parse(JSON.stringify(this.event)));
-        for (const [p, v] of Object.entries(this)) {
-            if (p !== "event") {
-                // exclude the thing we just cloned
-                // @ts-ignore - XXX: this is just nasty
-                ev[p as keyof MatrixEvent] = v;
-            }
-        }
-        return ev;
-    }
-
-    /**
-     * Determines if this event is equivalent to the given event. This only checks
-     * the event object itself, not the other properties of the event. Intended for
-     * use with toSnapshot() to identify events changing.
-     * @param otherEvent - The other event to check against.
-     * @returns True if the events are the same, false otherwise.
-     */
-    public isEquivalentTo(otherEvent?: MatrixEvent): boolean {
-        if (!otherEvent) return false;
-        if (otherEvent === this) return true;
-        const myProps = deepSortedObjectEntries(this.event);
-        const theirProps = deepSortedObjectEntries(otherEvent.event);
-        return JSON.stringify(myProps) === JSON.stringify(theirProps);
-    }
-
-    /**
      * Summarise the event as JSON.
      *
      * If encrypted, include both the decrypted and encrypted view of the event.
@@ -1738,11 +1456,12 @@ export class MatrixEvent extends TypedEventEmitter<MatrixEventEmittedEvents, Mat
             return;
         }
         if (this.thread) {
-            this.reEmitter.stopReEmitting(this.thread, [ThreadEvent.Update]);
+            this.reEmitter?.stopReEmitting(this.thread, [ThreadEvent.Update]);
         }
         this.thread = thread;
         this.setThreadId(thread?.id);
         if (thread) {
+            this.reEmitter ??= new TypedReEmitter(this);
             this.reEmitter.reEmit(thread, [ThreadEvent.Update]);
         }
     }
@@ -1803,7 +1522,7 @@ export class MatrixEvent extends TypedEventEmitter<MatrixEventEmittedEvents, Mat
  *  - We keep 'unsigned' since that is created by the local server
  *  - We keep user_id for backwards-compat with v1
  */
-const REDACT_KEEP_KEYS = new Set([
+const REDACT_KEEP_KEYS = /*#__PURE__*/ new Set([
     "event_id",
     "type",
     "room_id",

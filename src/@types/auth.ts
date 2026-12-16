@@ -43,7 +43,7 @@ export interface IPasswordFlow extends ILoginFlow {
     type: "m.login.password";
 }
 
-export const OAUTH_AWARE_PREFERRED_FLOW_FIELD = new UnstableValue(
+export const OAUTH_AWARE_PREFERRED_FLOW_FIELD = /*#__PURE__*/ new UnstableValue(
     "oauth_aware_preferred",
     "org.matrix.msc3824.delegated_oidc_compatibility",
 );

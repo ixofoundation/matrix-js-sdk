@@ -15,7 +15,7 @@ limitations under the License.
 */
 
 import { type IMinimalEvent, type ISyncData, type ISyncResponse, SyncAccumulator } from "../sync-accumulator.ts";
-import { deepCopy, promiseTry } from "../utils/leaf.ts"; // not ../utils.ts: this file runs in the store worker
+import { deepCopyJson, promiseTry } from "../utils/leaf.ts"; // not ../utils.ts: this file runs in the store worker
 import { exists as idbExists } from "../indexeddb-helpers.ts";
 import { logger } from "../logger.ts";
 import type { SyncUserProfile, IStateEventWithRoomId, IStoredClientOpts } from "../matrix.ts";
@@ -390,7 +390,7 @@ export class LocalIndexedDBStoreBackend implements IIndexedDBBackend {
         if (copy) {
             // We must deep copy the stored data so that the /sync processing code doesn't
             // corrupt the internal state of the sync accumulator (it adds non-clonable keys)
-            return Promise.resolve(deepCopy(data));
+            return Promise.resolve(deepCopyJson(data));
         } else {
             return Promise.resolve(data);
         }
@@ -631,16 +631,6 @@ export class LocalIndexedDBStoreBackend implements IIndexedDBBackend {
             store.delete([userId]);
         }
         await txnAsPromise(txn);
-    }
-
-    public async removeEventsFromRoom(roomId: string, eventIds: string[]): Promise<void> {
-        try {
-            this.syncAccumulator.removeEventsFromRoom(roomId, eventIds);
-            const syncData = this.syncAccumulator.getJSON(true);
-            await this.persistSyncData(syncData.nextBatch, syncData.roomsData);
-        } finally {
-            this.syncToDatabasePromise = undefined;
-        }
     }
 
     /*

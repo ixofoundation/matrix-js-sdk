@@ -27,12 +27,3 @@ export type Optional<T> = T | null | undefined;
 export function isProvided<T>(s: Optional<T>): s is T {
     return s !== null && s !== undefined;
 }
-
-/**
- * Determines if the given optional string is a defined string.
- * @param s - The input string.
- * @returns True if the input is a defined string.
- */
-export function isOptionalAString(s: Optional<string>): s is string {
-    return isProvided(s) && typeof s === "string";
-}

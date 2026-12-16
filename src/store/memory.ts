@@ -22,11 +22,11 @@ import { type EventType } from "../@types/event.ts";
 import { type Room } from "../models/room.ts";
 import { type SyncUserProfile, type User } from "../models/user.ts";
 import { type IEvent, type MatrixEvent } from "../models/event.ts";
-import { type RoomState, RoomStateEvent } from "../models/room-state.ts";
+import { type RoomState } from "../models/room-state.ts";
+import { RoomStateEvent } from "../models/room-state-constants.ts";
 import { type RoomMember } from "../models/room-member.ts";
 import { type Filter } from "../filter.ts";
 import { type ISavedSync, type IStore, type UserCreator } from "./index.ts";
-import { type RoomSummary } from "../models/room-summary.ts";
 import { type ISyncResponse } from "../sync-accumulator.ts";
 import { type IStateEventWithRoomId } from "../@types/search.ts";
 import { type IndexedToDeviceBatch, type ToDeviceBatchWithTxnId } from "../models/ToDeviceMessage.ts";
@@ -164,16 +164,6 @@ export class MemoryStore implements IStore {
             this.rooms[roomId].currentState.removeListener(RoomStateEvent.Members, this.onRoomMember);
         }
         delete this.rooms[roomId];
-    }
-
-    /**
-     * Retrieve a summary of all the rooms.
-     * @returns A summary of each room.
-     */
-    public getRoomSummaries(): RoomSummary[] {
-        return Object.values(this.rooms).map(function (room) {
-            return room.summary!;
-        });
     }
 
     /**
@@ -451,10 +441,6 @@ export class MemoryStore implements IStore {
 
     public async removeUserProfiles(userIds: string[]): Promise<void> {
         userIds.forEach((userId) => this.userProfiles.delete(userId));
-    }
-
-    public async removeEventsFromRoom(roomId: string, eventIds: string[]): Promise<void> {
-        // Can ignore as there is no backing store.
     }
 
     public async destroy(): Promise<void> {

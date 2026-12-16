@@ -14,8 +14,6 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-import { parse as parseContentType, type ContentType } from "content-type";
-
 import { logger } from "../logger.ts";
 import { sleep } from "../utils.ts";
 import {
@@ -139,7 +137,34 @@ function isXhr(response: XMLHttpRequest | Response): response is XMLHttpRequest 
 function getResponseContentType(headers: Headers): ContentType | null {
     const contentType = headers.get("Content-Type");
     if (contentType === null) return null;
-    return parseContentType(contentType);
+    return { type: parseMediaType(contentType) };
+}
+
+/** The part of a parsed `Content-Type` header that the SDK reads. */
+interface ContentType {
+    /** The media type, lower case, without parameters. */
+    type: string;
+}
+
+/**
+ * The media type of a `Content-Type` header value: everything before the first `;`, without leading and trailing
+ * spaces and tabs, in lower case.
+ *
+ * IXO fork: replaces `parse(header).type` of the `content-type` package (3.1.1), which computes exactly this and
+ * never throws; the parameters it also parsed were never read. `spec/unit/http-api/utils.spec.ts` compares the two.
+ *
+ * Exported for tests.
+ *
+ * @internal
+ */
+export function parseMediaType(header: string): string {
+    const isOws = (index: number): boolean => header[index] === " " || header[index] === "\t";
+    const semicolon = header.indexOf(";");
+    let end = semicolon === -1 ? header.length : semicolon;
+    let start = 0;
+    while (start < end && isOws(start)) start++;
+    while (end > start && isOws(end - 1)) end--;
+    return header.slice(start, end).toLowerCase();
 }
 
 /**

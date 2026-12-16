@@ -77,7 +77,7 @@ const ANY_ONE = -2;
  * applies it disagree. Checked against RE2's orbit table for every code point in
  * `spec/unit/utils/glob.spec.ts`.
  */
-const FOLD_EXCEPTIONS: ReadonlyMap<number, number> = new Map([
+const FOLD_EXCEPTIONS: ReadonlyMap<number, number> = /*#__PURE__*/ new Map([
     // LATIN SMALL LETTER DOTLESS I: upper-cases to `I`, but simple case folding keeps it apart from `i`.
     [0x0131, 0x0131],
     // GREEK SMALL LETTER IOTA WITH DIALYTIKA AND OXIA folds together with ... AND TONOS.
@@ -103,10 +103,16 @@ function singleCodePoint(s: string, fallback: number): number {
  * Limitation: a JavaScript runtime with an older Unicode version than 17 does not know the case pairs
  * of letters added since, and treats them as caseless.
  *
+ * Code points from {@link FOLD_TABLE_SIZE} (planes 2 to 16) are caseless: Unicode 17 and RE2's tables have no
+ * case pairs there (checked for every code point in `spec/unit/utils/glob.spec.ts`). The noncharacters
+ * U+FFFF and U+1FFFF are caseless by Unicode's stability policy. Answering both directly keeps them out of
+ * {@link foldTable}.
+ *
  * Exported for tests.
  */
 export function foldCodePoint(cp: number): number {
     if (cp < 0x80) return cp >= 0x41 && cp <= 0x5a ? cp + 0x20 : cp;
+    if (cp >= FOLD_TABLE_SIZE || (cp & 0xffff) === 0xffff) return cp;
     const exception = FOLD_EXCEPTIONS.get(cp);
     if (exception !== undefined) return exception;
     const upper = singleCodePoint(String.fromCodePoint(cp).toUpperCase(), cp);
@@ -130,18 +136,28 @@ function isWordCodePoint(cp: number, caseInsensitive: boolean): boolean {
 
 const NEVER: GlobMatcher = { test: () => false };
 
-/** Memo of {@link foldCodePoint} for non-ASCII input characters, emptied when full so it stays small. */
-const foldMemo = new Map<number, number>();
-const FOLD_MEMO_LIMIT = 4096;
+/** {@link foldTable} covers the BMP and plane 1, the only planes with case pairs. */
+const FOLD_TABLE_SIZE = 0x20000;
+
+/**
+ * {@link foldCodePoint} of the input characters below {@link FOLD_TABLE_SIZE}, filled in as they are first
+ * seen, so each code point pays for the runtime's case mapping once. Entry `cp` holds the low 16 bits of
+ * the folded code point plus 1, or 0 if it has not been filled in yet; the plane is the one of `cp`. A
+ * folded code point in another plane, or ending in 0xFFFF, is not stored (Unicode 17 has neither). 256 KB,
+ * allocated when the first non-ASCII character is folded.
+ *
+ * A table, not a memo of limited size: a body with more distinct letters than the memo holds (for example a
+ * hostile 64 KB message) would keep emptying it and pay for the case mapping on every character.
+ */
+let foldTable: Uint16Array | undefined;
 
 function foldInput(cp: number): number {
-    if (cp < 0x80) return foldCodePoint(cp);
-    let folded = foldMemo.get(cp);
-    if (folded === undefined) {
-        if (foldMemo.size >= FOLD_MEMO_LIMIT) foldMemo.clear();
-        folded = foldCodePoint(cp);
-        foldMemo.set(cp, folded);
-    }
+    if (cp < 0x80 || cp >= FOLD_TABLE_SIZE) return foldCodePoint(cp);
+    foldTable ??= new Uint16Array(FOLD_TABLE_SIZE);
+    const entry = foldTable[cp];
+    if (entry !== 0) return (cp & 0x10000) | (entry - 1);
+    const folded = foldCodePoint(cp);
+    if (folded >>> 16 === cp >>> 16 && (folded & 0xffff) !== 0xffff) foldTable[cp] = (folded & 0xffff) + 1;
     return folded;
 }
 

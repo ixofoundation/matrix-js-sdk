@@ -25,9 +25,9 @@ import { MatrixEvent } from "./event.ts";
 import { EventType } from "../@types/event.ts";
 import { type EventTimelineSet } from "./event-timeline-set.ts";
 import { MapWithDefault } from "../utils.ts";
-import { NotificationCountType } from "./room.ts";
+import { NotificationCountType } from "./room-constants.ts";
 import { logger } from "../logger.ts";
-import { inMainTimelineForReceipt, threadIdForReceipt } from "../client.ts";
+import { inMainTimelineForReceipt, threadIdForReceipt } from "../thread-utils.ts";
 
 /**
  * Create a synthetic receipt for the given event

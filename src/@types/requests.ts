@@ -18,7 +18,7 @@ import { type IContent, type IEvent } from "../models/event.ts";
 import { type Preset, type Visibility } from "./partials.ts";
 import { type IEventWithRoomId, type SearchKey } from "./search.ts";
 import { type IRoomEventFilter } from "../filter.ts";
-import { type Direction } from "../models/event-timeline.ts";
+import { type Direction } from "../models/event-timeline-constants.ts";
 import { type PushRuleAction } from "./PushRules.ts";
 import { type MatrixError } from "../matrix.ts";
 import { type IRoomEvent } from "../sync-accumulator.ts";

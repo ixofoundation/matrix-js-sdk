@@ -255,15 +255,6 @@ describe("MatrixHttpApi", () => {
         expect(getRequest()!.abort).not.toHaveBeenCalled();
     });
 
-    it("should return active uploads in `getCurrentUploads`", async () => {
-        const api = new MatrixHttpApi(new TypedEventEmitter<any, any>(), { baseUrl, prefix, onlyData: true });
-        upload = api.uploadContent({} as File);
-        await flushPromises();
-        expect(api.getCurrentUploads().find((u) => u.promise === upload)).toBeTruthy();
-        api.cancelUpload(upload);
-        expect(api.getCurrentUploads().find((u) => u.promise === upload)).toBeFalsy();
-    });
-
     // ixo fork: OAuth2 token refresh was removed; an unknown token ends the session unless the access token
     // was replaced while the upload was in flight.
     describe("unknown token", () => {

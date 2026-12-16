@@ -15,7 +15,7 @@ limitations under the License.
 */
 
 import { type MatrixEvent } from "./event.ts";
-import { Direction } from "./event-timeline.ts";
+import { Direction } from "./event-timeline-constants.ts";
 
 export class EventContext {
     private timeline: MatrixEvent[];
@@ -39,42 +39,6 @@ export class EventContext {
      */
     public constructor(public readonly ourEvent: MatrixEvent) {
         this.timeline = [ourEvent];
-    }
-
-    /**
-     * Get the main event of interest
-     *
-     * This is a convenience function for getTimeline()[getOurEventIndex()].
-     *
-     * @returns The event at the centre of this context.
-     */
-    public getEvent(): MatrixEvent {
-        return this.timeline[this.ourEventIndex];
-    }
-
-    /**
-     * Get the list of events in this context
-     *
-     * @returns An array of MatrixEvents
-     */
-    public getTimeline(): MatrixEvent[] {
-        return this.timeline;
-    }
-
-    /**
-     * Get the index in the timeline of our event
-     */
-    public getOurEventIndex(): number {
-        return this.ourEventIndex;
-    }
-
-    /**
-     * Get a pagination token.
-     *
-     * @param backwards -   true to get the pagination token for going
-     */
-    public getPaginateToken(backwards = false): string | null {
-        return this.paginateTokens[backwards ? Direction.Backward : Direction.Forward];
     }
 
     /**

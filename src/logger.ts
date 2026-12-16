@@ -15,8 +15,6 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-import loglevel from "loglevel";
-
 /** Backwards-compatibility hack to expose `log` to applications that might still be relying on it. */
 interface LoggerWithLogMethod extends Logger {
     /**
@@ -83,86 +81,45 @@ export interface BaseLogger {
     error(this: void, ...msg: any[]): void;
 }
 
-// This is to demonstrate, that you can use any namespace you want.
-// Namespaces allow you to turn on/off the logging for specific parts of the
-// application.
-// An idea would be to control this via an environment variable (on Node.js).
-// See https://www.npmjs.com/package/debug to see how this could be implemented
-// Part of #332 is introducing a logging library in the first place.
-const DEFAULT_NAMESPACE = "matrix";
-
-// because rageshakes in react-sdk hijack the console log, also at module load time,
-// initializing the logger here races with the initialization of rageshakes.
-// to avoid the issue, we override the methodFactory of loglevel that binds to the
-// console methods at initialization time by a factory that looks up the console methods
-// when logging so we always get the current value of console methods.
-loglevel.methodFactory = function (methodName, logLevel, loggerName) {
-    return function (this: PrefixedLogger, ...args): void {
-        if (this.prefix) {
-            args.unshift(this.prefix);
-        }
-        const supportedByConsole =
-            methodName === "error" ||
-            methodName === "warn" ||
-            methodName === "trace" ||
-            methodName === "info" ||
-            methodName === "debug";
-        /* eslint-disable no-console */
-        if (supportedByConsole) {
-            return console[methodName](...args);
-        } else {
-            return console.log(...args);
-        }
-        /* eslint-enable no-console */
-    };
-};
-
 /**
- * Implementation of {@link Logger} based on `loglevel`.
- */
-interface PrefixedLogger extends loglevel.Logger, LoggerWithLogMethod {
-    prefix?: string;
-}
-
-/**
- * Internal utility function: gets a {@link Logger} based on `loglevel`.
+ * Gets the module-level console logger, or a child of it (IXO fork: replaces `loglevel`, which the SDK configured
+ * exactly like this: `debug` level and above, `log` as an alias of `debug`, an optional prefix on every line).
+ *
+ * As before, `trace` prints nothing, and the console method is looked up on every call (not bound once at load),
+ * so code that replaces console methods later (rageshake collectors, test spies) still receives every line.
  *
  * Child loggers produced by {@link Logger.getChild} add the name of the child logger as a prefix on each log line.
  *
  * @param prefix Prefix to add to each logged line. If undefined, no prefix will be added.
  */
-function getPrefixedLogger(prefix?: string): PrefixedLogger {
-    const loggerName = DEFAULT_NAMESPACE + (prefix === undefined ? "" : `-${prefix}`);
-    const prefixLogger = loglevel.getLogger(loggerName) as PrefixedLogger;
-
-    if (prefixLogger.getChild === undefined) {
-        // This is a new loglevel Logger which has not been turned into a PrefixedLogger yet.
-        prefixLogger.prefix = prefix;
-        prefixLogger.getChild = (childPrefix): Logger => {
-            // create the new child logger
-            const childLogger = getPrefixedLogger((prefix ?? "") + childPrefix);
-            // Assign the methodFactory from the parent logger.
-            // This is useful if we add extensions to the parent logger that modifies
-            // its methodFactory. (An example extension is: storing each log to a rageshake db)
-            childLogger.methodFactory = prefixLogger.methodFactory;
-            // Rebuild the child logger with the new methodFactory.
-            childLogger.rebuild();
-            return childLogger;
+function getPrefixedLogger(prefix?: string): LoggerWithLogMethod {
+    const toConsole =
+        (methodName: "debug" | "info" | "warn" | "error") =>
+        (...args: any[]): void => {
+            if (prefix) {
+                args.unshift(prefix);
+            }
+            console[methodName](...args);
         };
-        prefixLogger.setLevel(loglevel.levels.DEBUG, false);
-    }
-
-    return prefixLogger;
+    const debug = toConsole("debug");
+    return {
+        trace: (): void => {},
+        debug,
+        log: debug,
+        info: toConsole("info"),
+        warn: toConsole("warn"),
+        error: toConsole("error"),
+        getChild: (childPrefix: string): Logger => getPrefixedLogger((prefix ?? "") + childPrefix),
+    };
 }
 
 /**
- * Drop-in replacement for `console` using {@link https://www.npmjs.com/package/loglevel|loglevel}.
- * Can be tailored down to specific use cases if needed.
+ * Drop-in replacement for `console`.
  *
  * @deprecated avoid the use of this unless you are the constructor of `MatrixClient`: you should be using the logger
  *    associated with `MatrixClient`.
  */
-export const logger = getPrefixedLogger() as LoggerWithLogMethod;
+export const logger = /*#__PURE__*/ getPrefixedLogger();
 
 /**
  * A "span" for grouping related log lines together.

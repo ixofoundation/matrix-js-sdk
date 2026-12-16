@@ -18,22 +18,14 @@ import { RoomMember } from "./room-member.ts";
 import { logger } from "../logger.ts";
 import { isNumber, removeHiddenChars } from "../utils.ts";
 import { EventType, UNSTABLE_MSC2716_MARKER } from "../@types/event.ts";
-import { type IEvent, type MatrixEvent, MatrixEventEvent } from "./event.ts";
-import { type MatrixClient } from "../client.ts";
-import { GuestAccess, HistoryVisibility, JoinRule } from "../@types/partials.ts";
+import { type MatrixEvent } from "./event.ts";
+import { HistoryVisibility, JoinRule } from "../@types/partials.ts";
 import { TypedEventEmitter } from "./typed-event-emitter.ts";
-import {
-    Beacon,
-    BeaconEvent,
-    type BeaconEventHandlerMap,
-    getBeaconInfoIdentifier,
-    type BeaconIdentifier,
-} from "./beacon.ts";
-import { TypedReEmitter } from "../ReEmitter.ts";
-import { M_BEACON, M_BEACON_INFO } from "../@types/beacon.ts";
 import { KnownMembership } from "../@types/membership.ts";
 import { type RoomJoinRulesEventContent } from "../@types/state_events.ts";
 import { shouldUseHydraForRoomVersion } from "../utils/roomVersion.ts";
+import { RoomStateEvent } from "./room-state-constants.ts";
+export { RoomStateEvent } from "./room-state-constants.ts";
 
 export interface IMarkerFoundOptions {
     /** Whether the timeline was empty before the marker event arrived in the
@@ -69,15 +61,6 @@ export interface IPowerLevelsContent {
     invite?: number;
     kick?: number;
     redact?: number;
-}
-
-export enum RoomStateEvent {
-    Events = "RoomState.events",
-    Members = "RoomState.members",
-    NewMember = "RoomState.newMember",
-    Update = "RoomState.update", // signals batches of updates without specificity
-    BeaconLiveness = "RoomState.BeaconLiveness",
-    Marker = "RoomState.Marker",
 }
 
 export type RoomStateEventHandlerMap = {
@@ -131,18 +114,17 @@ export type RoomStateEventHandlerMap = {
      */
     [RoomStateEvent.NewMember]: (event: MatrixEvent, state: RoomState, member: RoomMember) => void;
     [RoomStateEvent.Update]: (state: RoomState) => void;
+    /** Never emitted any more (beacons were removed). */
     [RoomStateEvent.BeaconLiveness]: (state: RoomState, hasLiveBeacons: boolean) => void;
     [RoomStateEvent.Marker]: (event: MatrixEvent, setStateOptions?: IMarkerFoundOptions) => void;
-    [BeaconEvent.New]: (event: MatrixEvent, beacon: Beacon) => void;
 };
 
-type EmittedEvents = RoomStateEvent | BeaconEvent;
-type EventHandlerMap = RoomStateEventHandlerMap & BeaconEventHandlerMap;
+type EmittedEvents = RoomStateEvent;
+type EventHandlerMap = RoomStateEventHandlerMap;
 
 type KeysMatching<T, V> = { [K in keyof T]-?: T[K] extends V ? K : never }[keyof T];
 
 export class RoomState extends TypedEventEmitter<EmittedEvents, EventHandlerMap> {
-    public readonly reEmitter = new TypedReEmitter<EmittedEvents, EventHandlerMap>(this);
     private sentinels: Record<string, RoomMember> = {}; // userId: RoomMember
     // stores fuzzy matches to a list of userIDs (applies utils.removeHiddenChars to keys)
     private displayNameToUserIds = new Map<string, string[]>();
@@ -167,9 +149,6 @@ export class RoomState extends TypedEventEmitter<EmittedEvents, EventHandlerMap>
     public events = new Map<string, Map<string, MatrixEvent>>(); // Map<eventType, Map<stateKey, MatrixEvent>>
     // The pagination token for this state.
     public paginationToken: string | null = null;
-
-    public readonly beacons = new Map<BeaconIdentifier, Beacon>();
-    private _liveBeaconIds: BeaconIdentifier[] = [];
 
     // We only wants to print warnings about bad room state once.
     private getVersionWarning = false;
@@ -284,15 +263,6 @@ export class RoomState extends TypedEventEmitter<EmittedEvents, EventHandlerMap>
     }
 
     /**
-     * Get all RoomMembers in this room, excluding the user IDs provided.
-     * @param excludedIds - The user IDs to exclude.
-     * @returns A list of RoomMembers.
-     */
-    public getMembersExcept(excludedIds: string[]): RoomMember[] {
-        return this.getMembers().filter((m) => !excludedIds.includes(m.userId));
-    }
-
-    /**
      * Get a room member by their user ID.
      * @param userId - The room member's user ID.
      * @returns The member or null if they do not exist.
@@ -349,14 +319,6 @@ export class RoomState extends TypedEventEmitter<EmittedEvents, EventHandlerMap>
         }
         const event = this.events.get(eventType)!.get(stateKey);
         return event ? event : null;
-    }
-
-    public get hasLiveBeacons(): boolean {
-        return !!this.liveBeaconIds?.length;
-    }
-
-    public get liveBeaconIds(): BeaconIdentifier[] {
-        return this._liveBeaconIds;
     }
 
     /**
@@ -443,10 +405,6 @@ export class RoomState extends TypedEventEmitter<EmittedEvents, EventHandlerMap>
         stateEvents.forEach((event) => {
             if (event.getRoomId() !== this.roomId || !event.isState()) return;
 
-            if (M_BEACON_INFO.matches(event.getType())) {
-                this.setBeacon(event);
-            }
-
             const lastStateEvent = this.getStateEventMatching(event);
             this.setStateEvent(event);
             if (event.getType() === EventType.RoomMember) {
@@ -471,7 +429,6 @@ export class RoomState extends TypedEventEmitter<EmittedEvents, EventHandlerMap>
             this.emit(RoomStateEvent.Events, event, this, lastStateEvent);
         });
 
-        this.onBeaconLivenessChange();
         // update higher level data structures. This needs to be done AFTER the
         // core event dict as these structures may depend on other state events in
         // the given array (e.g. disambiguating display names in one go to do both
@@ -561,52 +518,6 @@ export class RoomState extends TypedEventEmitter<EmittedEvents, EventHandlerMap>
         this.emit(RoomStateEvent.Update, this);
     }
 
-    public async processBeaconEvents(events: MatrixEvent[], matrixClient: MatrixClient): Promise<void> {
-        if (
-            !events.length ||
-            // discard locations if we have no beacons
-            !this.beacons.size
-        ) {
-            return;
-        }
-
-        const beaconByEventIdDict = [...this.beacons.values()].reduce<Record<string, Beacon>>((dict, beacon) => {
-            dict[beacon.beaconInfoId] = beacon;
-            return dict;
-        }, {});
-
-        const processBeaconRelation = (beaconInfoEventId: string, event: MatrixEvent): void => {
-            if (!M_BEACON.matches(event.getType())) {
-                return;
-            }
-
-            const beacon = beaconByEventIdDict[beaconInfoEventId];
-
-            if (beacon) {
-                beacon.addLocations([event]);
-            }
-        };
-
-        for (const event of events) {
-            const relatedToEventId = event.getRelation()?.event_id;
-            // not related to a beacon we know about; discard
-            if (!relatedToEventId || !beaconByEventIdDict[relatedToEventId]) return;
-            if (!M_BEACON.matches(event.getType()) && !event.isEncrypted()) return;
-
-            try {
-                await matrixClient.decryptEventIfNeeded(event);
-                processBeaconRelation(relatedToEventId, event);
-            } catch {
-                if (event.isDecryptionFailure()) {
-                    // add an event listener for once the event is decrypted.
-                    event.once(MatrixEventEvent.Decrypted, async () => {
-                        processBeaconRelation(relatedToEventId, event);
-                    });
-                }
-            }
-        }
-    }
-
     /**
      * Looks up a member by the given userId, and if it doesn't exist,
      * create it and emit the `RoomState.newMember` event.
@@ -638,59 +549,6 @@ export class RoomState extends TypedEventEmitter<EmittedEvents, EventHandlerMap>
         this.events.get(event.getType())!.set(event.getStateKey()!, event);
     }
 
-    /**
-     * @experimental
-     */
-    private setBeacon(event: MatrixEvent): void {
-        const beaconIdentifier = getBeaconInfoIdentifier(event);
-
-        if (this.beacons.has(beaconIdentifier)) {
-            const beacon = this.beacons.get(beaconIdentifier)!;
-
-            if (event.isRedacted()) {
-                if (beacon.beaconInfoId === (<IEvent>event.getRedactionEvent())?.redacts) {
-                    beacon.destroy();
-                    this.beacons.delete(beaconIdentifier);
-                }
-                return;
-            }
-
-            return beacon.update(event);
-        }
-
-        if (event.isRedacted()) {
-            return;
-        }
-
-        const beacon = new Beacon(event);
-
-        this.reEmitter.reEmit<BeaconEvent, BeaconEvent>(beacon, [
-            BeaconEvent.New,
-            BeaconEvent.Update,
-            BeaconEvent.Destroy,
-            BeaconEvent.LivenessChange,
-        ]);
-
-        this.emit(BeaconEvent.New, event, beacon);
-        beacon.on(BeaconEvent.LivenessChange, this.onBeaconLivenessChange.bind(this));
-        beacon.on(BeaconEvent.Destroy, this.onBeaconLivenessChange.bind(this));
-
-        this.beacons.set(beacon.identifier, beacon);
-    }
-
-    /**
-     * @experimental
-     * Check liveness of room beacons
-     * emit RoomStateEvent.BeaconLiveness event
-     */
-    private onBeaconLivenessChange(): void {
-        this._liveBeaconIds = Array.from(this.beacons.values())
-            .filter((beacon) => beacon.isLive)
-            .map((beacon) => beacon.identifier);
-
-        this.emit(RoomStateEvent.BeaconLiveness, this, this.hasLiveBeacons);
-    }
-
     private getStateEventMatching(event: MatrixEvent): MatrixEvent | null {
         return this.events.get(event.getType())?.get(event.getStateKey()!) ?? null;
     }
@@ -715,15 +573,6 @@ export class RoomState extends TypedEventEmitter<EmittedEvents, EventHandlerMap>
         this.members[member.userId] = member;
         this.joinedMemberCount = null;
         this.invitedMemberCount = null;
-    }
-
-    /**
-     * Get the out-of-band members loading state, whether loading is needed or not.
-     * Note that loading might be in progress and hence isn't needed.
-     * @returns whether or not the members of this room need to be loaded
-     */
-    public needsOutOfBandMembers(): boolean {
-        return this.oobMemberFlags.status === OobStatus.NotStarted;
     }
 
     /**
@@ -829,16 +678,6 @@ export class RoomState extends TypedEventEmitter<EmittedEvents, EventHandlerMap>
     }
 
     /**
-     * Get the m.room.member event which has the given third party invite token.
-     *
-     * @param token - The token
-     * @returns The m.room.member event or null
-     */
-    public getInviteForThreePidToken(token: string): MatrixEvent | null {
-        return this.tokenToInvite[token] || null;
-    }
-
-    /**
      * Update the last modified time to the current time.
      */
     private updateModifiedTime(): void {
@@ -932,22 +771,6 @@ export class RoomState extends TypedEventEmitter<EmittedEvents, EventHandlerMap>
      */
     public maySendEvent(eventType: EventType | string, userId: string): boolean {
         return this.maySendEventOfType(eventType, userId, false);
-    }
-
-    /**
-     * Returns true if the given MatrixClient has permission to send a state
-     * event of type `stateEventType` into this room.
-     * @param stateEventType - The type of state events to test
-     * @param cli - The client to test permission for
-     * @returns true if the given client should be permitted to send
-     *                        the given type of state event into this room,
-     *                        according to the room's state.
-     */
-    public mayClientSendStateEvent(stateEventType: EventType | string, cli: MatrixClient): boolean {
-        if (cli.isGuest() || !cli.credentials.userId) {
-            return false;
-        }
-        return this.maySendStateEvent(stateEventType, cli.credentials.userId);
     }
 
     /**
@@ -1056,16 +879,6 @@ export class RoomState extends TypedEventEmitter<EmittedEvents, EventHandlerMap>
         const historyVisibilityEvent = this.getStateEvents(EventType.RoomHistoryVisibility, "");
         const historyVisibilityContent = historyVisibilityEvent?.getContent() ?? {};
         return historyVisibilityContent["history_visibility"] || HistoryVisibility.Shared;
-    }
-
-    /**
-     * Returns the guest access based on the m.room.guest_access state event, defaulting to `shared`.
-     * @returns the guest_access applied to this room
-     */
-    public getGuestAccess(): GuestAccess {
-        const guestAccessEvent = this.getStateEvents(EventType.RoomGuestAccess, "");
-        const guestAccessContent = guestAccessEvent?.getContent() ?? {};
-        return guestAccessContent["guest_access"] || GuestAccess.Forbidden;
     }
 
     /**

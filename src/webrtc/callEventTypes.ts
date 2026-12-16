@@ -1,7 +1,7 @@
 // ixo fork: legacy WebRTC calls were removed. This module keeps the content types of the legacy call events,
 // which the `TimelineEvents` map refers to.
 
-import { type CallErrorCode } from "./call.ts";
+import { type CallErrorCode } from "./call-constants.ts";
 
 export enum SDPStreamMetadataPurpose {
     Usermedia = "m.usermedia",

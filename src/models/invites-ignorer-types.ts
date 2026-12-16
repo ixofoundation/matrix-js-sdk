@@ -19,7 +19,7 @@ import { UnstableValue } from "../extensible_events_v1/NamespacedValue.ts";
 /// The event type storing the user's individual policies.
 ///
 /// Exported for testing purposes.
-export const POLICIES_ACCOUNT_EVENT_TYPE = new UnstableValue("m.policies", "org.matrix.msc3847.policies");
+export const POLICIES_ACCOUNT_EVENT_TYPE = /*#__PURE__*/ new UnstableValue("m.policies", "org.matrix.msc3847.policies");
 
 /// The types of recommendations understood.
 export enum PolicyRecommendation {

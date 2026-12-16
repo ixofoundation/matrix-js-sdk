@@ -559,6 +559,8 @@ describe("MatrixClient start-up requests", () => {
         expect(sync.query.get("filter")).toEqual("f1");
         // what Synapse answers for a filter id it does not have
         sync.respond(400, { errcode: "M_INVALID_PARAM", error: "No such filter" });
+        // the same status and code can mean another bad parameter, so the client asks for the filter
+        (await server.next("GET", /\/filter\/f1$/)).respond(404, { errcode: "M_NOT_FOUND", error: "No such filter" });
 
         const post = await server.next("POST", /\/filter$/);
         expect(post.body).toEqual(definition);
@@ -576,6 +578,75 @@ describe("MatrixClient start-up requests", () => {
         third.respond(400, { errcode: "M_INVALID_PARAM", error: "No such filter" });
         await vi.waitFor(() => expect(states.map((s) => s.state)).toContain(SyncState.Reconnecting));
         expect(server.sent("POST", /\/filter$/)).toHaveLength(1);
+        expect(server.sent("GET", /\/filter\//)).toHaveLength(1);
+    });
+
+    it("keeps the filter when /sync rejects another parameter with the same error code", async () => {
+        const storage = mapStorage();
+        const definition = { room: { timeline: { limit: 20 } } };
+        await rememberFilter(storage, definition, "f1");
+        const store = new SavedSyncStore(storage, {
+            nextBatch: "s_saved",
+            roomsData: { join: {}, invite: {}, leave: {}, knock: {} },
+            accountData: [],
+        });
+        client = makeClient(store);
+        void client.startClient({ filter: makeFilter(definition) });
+
+        (await server.next("GET", "/versions")).respond(200, VERSIONS);
+        (await server.next("GET", "/v3/pushrules/")).respond(200, PUSH_RULES);
+        const sync = await server.next("GET", "/v3/sync");
+        expect(sync.query.get("filter")).toEqual("f1");
+        // what Synapse 1.140 and 1.165 answer for a bad set_presence value
+        sync.respond(400, {
+            errcode: "M_INVALID_PARAM",
+            error: "Query parameter 'set_presence' must be one of ['offline', 'unavailable', 'online']",
+        });
+        // the server still has the filter, so the error is reported as it is
+        (await server.next("GET", /\/filter\/f1$/)).respond(200, definition);
+        await vi.waitFor(() => expect(states.map((s) => s.state)).toContain(SyncState.Reconnecting));
+        expect(server.sent("POST", /\/filter$/)).toHaveLength(0);
+        expect(storage.getItem(`mxjssdk_memory_filter_${FILTER_NAME}`)).toEqual("f1");
+
+        // The answer is known now: the next rejection is not checked again.
+        expect(client.retryImmediately()).toBe(true);
+        (await server.next("GET", "/versions")).respond(200, VERSIONS);
+        const second = await server.next("GET", "/v3/sync");
+        expect(second.query.get("filter")).toEqual("f1");
+        second.respond(400, { errcode: "M_INVALID_PARAM", error: "No such filter" });
+        await new Promise((r) => setTimeout(r, 50));
+        expect(server.sent("GET", /\/filter\//)).toHaveLength(1);
+        expect(server.sent("POST", /\/filter$/)).toHaveLength(0);
+    });
+
+    it("checks the filter again at the next rejection when the check itself failed", async () => {
+        const storage = mapStorage();
+        const definition = { room: { timeline: { limit: 20 } } };
+        await rememberFilter(storage, definition, "f1");
+        const store = new SavedSyncStore(storage, {
+            nextBatch: "s_saved",
+            roomsData: { join: {}, invite: {}, leave: {}, knock: {} },
+            accountData: [],
+        });
+        client = makeClient(store);
+        void client.startClient({ filter: makeFilter(definition) });
+
+        (await server.next("GET", "/versions")).respond(200, VERSIONS);
+        (await server.next("GET", "/v3/pushrules/")).respond(200, PUSH_RULES);
+        (await server.next("GET", "/v3/sync")).respond(400, { errcode: "M_INVALID_PARAM", error: "No such filter" });
+        (await server.next("GET", /\/filter\/f1$/)).respond(502, { errcode: "M_UNKNOWN", error: "Bad gateway" });
+        await vi.waitFor(() => expect(states.map((s) => s.state)).toContain(SyncState.Reconnecting));
+        expect(server.sent("POST", /\/filter$/)).toHaveLength(0);
+
+        expect(client.retryImmediately()).toBe(true);
+        (await server.next("GET", "/versions")).respond(200, VERSIONS);
+        (await server.next("GET", "/v3/sync")).respond(400, { errcode: "M_INVALID_PARAM", error: "No such filter" });
+        (await server.next("GET", /\/filter\/f1$/)).respond(404, { errcode: "M_NOT_FOUND", error: "No such filter" });
+        const post = await server.next("POST", /\/filter$/);
+        expect(post.body).toEqual(definition);
+        post.respond(200, { filter_id: "f2" });
+        const retry = await server.next("GET", "/v3/sync");
+        expect(retry.query.get("filter")).toEqual("f2");
     });
 
     it("does not create the filter again when the inline initial sync is rejected", async () => {
@@ -692,6 +763,263 @@ describe("MatrixClient start-up requests", () => {
         await vi.waitFor(() => expect(states[0]?.state).toEqual(SyncState.Prepared));
         expect(Thread.hasServerSideSupport).toEqual(FeatureSupport.Stable);
         expect(client.getRoom(ROOM_ID)?.getThread("$root")).toBeTruthy();
+    });
+
+    describe("with crypto still being set up (cryptoReady)", () => {
+        const ENC_EVENT = "$enc";
+        /** A crypto backend that records every call the sync makes into it, in order. */
+        function recordingCrypto(calls: string[]): unknown {
+            return new Proxy(
+                {},
+                {
+                    get: (_t, name) => {
+                        if (name === "then") return undefined;
+                        return (...a: any[]) => {
+                            switch (name) {
+                                case "processSyncChanges": {
+                                    const c = a[0];
+                                    calls.push(
+                                        `processSyncChanges(toDevice ${c.toDeviceEvents.map((e: any) => e.content.n).join("+")}, ` +
+                                            `changed ${c.deviceLists?.changed?.join(",") ?? "-"}, otk ${c.oneTimeKeysCounts?.signed_curve25519 ?? "-"})`,
+                                    );
+                                    return Promise.resolve(
+                                        c.toDeviceEvents.map((message: object) => ({ message, encryptionInfo: null })),
+                                    );
+                                }
+                                case "onSyncCompleted":
+                                    calls.push("onSyncCompleted");
+                                    return undefined;
+                                case "onCryptoEvent":
+                                    calls.push(`onCryptoEvent(${a[1].getType()})`);
+                                    return Promise.resolve();
+                                case "decryptEvent":
+                                    calls.push(`decryptEvent(${a[0].getId()})`);
+                                    return Promise.resolve({
+                                        clearEvent: {
+                                            type: "m.room.message",
+                                            room_id: a[0].getRoomId(),
+                                            content: { msgtype: "m.text", body: "secret" },
+                                        },
+                                    });
+                                case "stop":
+                                    return undefined;
+                                default:
+                                    return Promise.resolve(false);
+                            }
+                        };
+                    },
+                },
+            );
+        }
+        const encryptedRoom = (timeline: object[] = []) => ({
+            state: {
+                events: [
+                    {
+                        type: "m.room.encryption",
+                        state_key: "",
+                        event_id: "$e",
+                        sender: USER_ID,
+                        origin_server_ts: 1,
+                        content: { algorithm: "m.megolm.v1.aes-sha2" },
+                    },
+                ],
+            },
+            timeline: {
+                events: [
+                    {
+                        type: "m.room.encrypted",
+                        event_id: ENC_EVENT,
+                        sender: "@bob:localhost",
+                        origin_server_ts: 2,
+                        content: {
+                            algorithm: "m.megolm.v1.aes-sha2",
+                            ciphertext: "x",
+                            session_id: "s",
+                            sender_key: "k",
+                        },
+                    },
+                    ...timeline,
+                ],
+                prev_batch: "p0",
+                limited: false,
+            },
+        });
+        /** A first /sync with what crypto must get: a to-device message, device lists, key counts, an encrypted room. */
+        const cryptoSync = (nextBatch: string, n: number) => ({
+            next_batch: nextBatch,
+            to_device: { events: [{ type: "m.dummy", sender: "@bob:localhost", content: { n } }] },
+            device_lists: { changed: ["@bob:localhost"], left: [] },
+            device_one_time_keys_count: { signed_curve25519: 50 - n },
+            rooms: { join: { [ROOM_ID]: encryptedRoom() } },
+        });
+        const savedEncrypted = (): ISavedSync => ({
+            nextBatch: "s_saved",
+            roomsData: { invite: {}, leave: {}, knock: {}, join: { [ROOM_ID]: encryptedRoom() as any } },
+            accountData: [],
+        });
+        const definition = { room: { timeline: { limit: 20 } } };
+        const tick = () => new Promise((r) => setTimeout(r, 30));
+
+        /**
+         * One start, answering every request at once. `crypto`: `first` = set up before startClient
+         * (the old order, the reference); `ready-late` = passed as cryptoReady, made ready only after
+         * every start-up response has arrived.
+         */
+        async function startAndSync(crypto: "first" | "ready-late", warm: boolean) {
+            const calls: string[] = [];
+            const storage = mapStorage();
+            if (warm) await rememberFilter(storage, definition, "f1");
+            const c = makeClient(
+                warm ? new SavedSyncStore(storage, savedEncrypted()) : new MemoryStore({ localStorage: storage }),
+            );
+            client = c;
+            let ready!: () => void;
+            const cryptoReady = new Promise<void>((r) => (ready = r));
+            if (crypto === "first") (c as unknown as { cryptoBackend: unknown }).cryptoBackend = recordingCrypto(calls);
+            let started = false;
+            const lateStates: SyncState[] = [];
+            void (async () => {
+                await c.startClient({
+                    filter: makeFilter(definition),
+                    initialSyncLimit: 1,
+                    ...(crypto === "ready-late" ? { cryptoReady } : {}),
+                });
+                started = true;
+                c.on(ClientEvent.Sync, (state) => lateStates.push(state));
+            })();
+
+            (await server.next("GET", "/versions")).respond(200, VERSIONS);
+            (await server.next("GET", "/v3/pushrules/")).respond(200, PUSH_RULES);
+            if (!warm) (await server.next("POST", /\/filter$/)).respond(200, { filter_id: "f1" });
+            // The first /sync goes out without waiting for crypto.
+            const first = await server.next("GET", "/v3/sync");
+            first.respond(200, cryptoSync(warm ? "s2" : "s1", 1));
+
+            if (crypto === "ready-late") {
+                await tick();
+                // Everything has answered: nothing is processed, reported or acknowledged yet.
+                expect(states).toEqual([]);
+                expect(c.getRooms()).toEqual([]);
+                expect(calls).toEqual([]);
+                expect(started).toBe(false);
+                expect(server.sent("GET", "/v3/sync")).toHaveLength(1);
+                (c as unknown as { cryptoBackend: unknown }).cryptoBackend = recordingCrypto(calls);
+                ready();
+            }
+            await vi.waitFor(() => expect(states.map((s) => s.state)).toContain(SyncState.Syncing));
+            const second = await server.next("GET", "/v3/sync");
+            expect(second.query.get("since")).toEqual(warm ? "s2" : "s1");
+            second.respond(200, { ...cryptoSync(warm ? "s3" : "s2", 2), rooms: {} });
+            await server.next("GET", "/v3/sync");
+            await vi.waitFor(() => expect(calls.filter((x) => x === "onSyncCompleted")).toHaveLength(2));
+            await tick();
+            const event = c.getRoom(ROOM_ID)?.findEventById(ENC_EVENT);
+            return { calls, states: [...states], lateStates, started, decryptedType: event?.getType() };
+        }
+
+        it.each([
+            ["a first start", false],
+            ["a warm start (the saved sync holds the encrypted event)", true],
+        ])(
+            "on %s holds every response until crypto is ready, then gives crypto exactly what it gets when set up first",
+            async (_name, warm) => {
+                const reference = await startAndSync("first", warm);
+                client?.removeAllListeners();
+                client?.stopClient();
+                server = fakeServer();
+                states = [];
+                const late = await startAndSync("ready-late", warm);
+
+                expect(late.calls).toEqual(reference.calls);
+                expect(late.states).toEqual(reference.states);
+                expect(late.decryptedType).toEqual("m.room.message");
+                // Each to-device message reached crypto exactly once, in order, with its device lists.
+                expect(late.calls.filter((x) => x.startsWith("processSyncChanges"))).toEqual([
+                    "processSyncChanges(toDevice 1, changed @bob:localhost, otk 49)",
+                    "processSyncChanges(toDevice 2, changed @bob:localhost, otk 48)",
+                ]);
+                // A listener attached after `await startClient()` still sees the first PREPARED.
+                expect(late.started).toBe(true);
+                expect(late.lateStates[0]).toEqual(SyncState.Prepared);
+            },
+        );
+
+        it("stops without processing anything when the crypto set-up fails, and startClient rejects", async () => {
+            const storage = mapStorage();
+            await rememberFilter(storage, definition, "f1");
+            client = makeClient(new SavedSyncStore(storage, savedEncrypted()));
+            let fail!: (e: Error) => void;
+            const cryptoReady = new Promise<void>((_r, reject) => (fail = reject));
+            const result = client.startClient({ filter: makeFilter(definition), cryptoReady }).then(
+                () => "resolved",
+                (e: Error) => e.message,
+            );
+
+            (await server.next("GET", "/versions")).respond(200, VERSIONS);
+            (await server.next("GET", "/v3/pushrules/")).respond(200, PUSH_RULES);
+            (await server.next("GET", "/v3/sync")).respond(200, cryptoSync("s2", 1));
+            await tick();
+            fail(new Error("wrong store key"));
+
+            expect(await result).toEqual("wrong store key");
+            await tick();
+            expect(states).toEqual([]);
+            expect(client.getRooms()).toEqual([]);
+            expect(client.getSyncState()).toBeNull();
+            // The held response is not acknowledged: its to-device messages stay on the server.
+            expect(server.sent("GET", "/v3/sync")).toHaveLength(1);
+            expect(client.store.getSyncToken()).toBeNull();
+        });
+
+        it("processes nothing after stopClient while crypto loads, also when crypto becomes ready later", async () => {
+            const calls: string[] = [];
+            client = makeClient(new MemoryStore({ localStorage: mapStorage() }));
+            let ready!: () => void;
+            const cryptoReady = new Promise<void>((r) => (ready = r));
+            void client.startClient({ filter: makeFilter(definition), cryptoReady });
+            (await server.next("GET", "/versions")).respond(200, VERSIONS);
+            (await server.next("GET", "/v3/pushrules/")).respond(200, PUSH_RULES);
+            (await server.next("POST", /\/filter$/)).respond(200, { filter_id: "f1" });
+            (await server.next("GET", "/v3/sync")).respond(200, cryptoSync("s1", 1));
+            await tick();
+
+            client.stopClient();
+            await vi.waitFor(() => expect(states.map((s) => s.state)).toEqual([SyncState.Stopped]));
+            (client as unknown as { cryptoBackend: unknown }).cryptoBackend = recordingCrypto(calls);
+            ready();
+            await tick();
+            expect(states.map((s) => s.state)).toEqual([SyncState.Stopped]);
+            expect(client.getRooms()).toEqual([]);
+            expect(calls).toEqual([]);
+            expect(server.sent("GET", "/v3/sync")).toHaveLength(1);
+        });
+
+        it("ends the stopped loop even if the crypto set-up never settles", async () => {
+            client = makeClient(new MemoryStore({ localStorage: mapStorage() }));
+            void client.startClient({ filter: makeFilter(definition), cryptoReady: new Promise(() => {}) });
+            (await server.next("GET", "/versions")).respond(200, VERSIONS);
+            (await server.next("GET", "/v3/pushrules/")).respond(200, PUSH_RULES);
+            (await server.next("POST", /\/filter$/)).respond(200, { filter_id: "f1" });
+            await server.next("GET", "/v3/sync");
+            client.stopClient();
+            await vi.waitFor(() => expect(states.map((s) => s.state)).toEqual([SyncState.Stopped]));
+        });
+
+        it("reports a start-up error only once crypto is ready, as when crypto was set up first", async () => {
+            client = makeClient(new MemoryStore({ localStorage: mapStorage() }));
+            let ready!: () => void;
+            const cryptoReady = new Promise<void>((r) => (ready = r));
+            void client.startClient({ filter: makeFilter(definition), cryptoReady });
+            (await server.next("GET", "/versions")).respond(200, VERSIONS);
+            (await server.next("GET", "/v3/pushrules/")).respond(502, {});
+            (await server.next("POST", /\/filter$/)).respond(200, { filter_id: "f1" });
+            await tick();
+            expect(states).toEqual([]);
+
+            (client as unknown as { cryptoBackend: unknown }).cryptoBackend = recordingCrypto([]);
+            ready();
+            await vi.waitFor(() => expect(states.map((s) => s.state)).toEqual([SyncState.Error]));
+        });
     });
 
     describe("getOrCreateFilter", () => {

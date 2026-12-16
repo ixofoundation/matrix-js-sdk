@@ -14,14 +14,15 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-import anotherjson from "another-json";
+import { canonicalJson } from "../utils/canonical-json.ts";
 import * as RustSdkCryptoJs from "@matrix-org/matrix-sdk-crypto-wasm";
 
 import type { IMegolmSessionData } from "../@types/crypto.ts";
 import { KnownMembership } from "../@types/membership.ts";
 import { type IToDeviceEvent, type ReceivedToDeviceMessage } from "../sync-accumulator.ts";
 import type { ToDeviceBatch, ToDevicePayload } from "../models/ToDeviceMessage.ts";
-import { type MatrixEvent, MatrixEventEvent } from "../models/event.ts";
+import { type MatrixEvent } from "../models/event.ts";
+import { MatrixEventEvent } from "../models/event-constants.ts";
 import { type Room } from "../models/room.ts";
 import { type RoomMember } from "../models/room-member.ts";
 import {
@@ -43,9 +44,6 @@ import {
     type BackupTrustInfo,
     type BootstrapCrossSigningOpts,
     type CreateSecretStorageOpts,
-    type CrossSigningKeys,
-    CrossSigningKey,
-    type CrossSigningKeyInfo,
     type CrossSigningStatus,
     type CryptoApi,
     type CryptoCallbacks,
@@ -97,8 +95,6 @@ import { OutgoingRequestsManager } from "./OutgoingRequestsManager.ts";
 import { PerSessionKeyBackupDownloader } from "./PerSessionKeyBackupDownloader.ts";
 import { DehydratedDeviceManager } from "./DehydratedDeviceManager.ts";
 import { VerificationMethod } from "../types.ts";
-import { keyFromAuthData } from "../common-crypto/key-passphrase.ts";
-import { type UIAuthCallback } from "../interactive-auth.ts";
 import { getHttpUriForMxc } from "../content-repo.ts";
 import { type RoomState } from "../matrix.ts";
 
@@ -242,21 +238,6 @@ export class RustCrypto extends TypedEventEmitter<RustCryptoEvents, CryptoEventH
             throw new ClientStoppedError();
         }
         return this.olmMachine;
-    }
-
-    ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-    //
-    // CryptoBackend implementation
-    //
-    ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-    public set globalErrorOnUnknownDevices(_v: boolean) {
-        // Not implemented for rust crypto.
-    }
-
-    public get globalErrorOnUnknownDevices(): boolean {
-        // Not implemented for rust crypto.
-        return false;
     }
 
     public stop(): void {
@@ -436,13 +417,6 @@ export class RustCrypto extends TypedEventEmitter<RustCryptoEvents, CryptoEventH
     }
 
     /**
-     * Implementation of {@link CryptoApi#setDeviceIsolationMode}.
-     */
-    public setDeviceIsolationMode(isolationMode: DeviceIsolationMode): void {
-        this.deviceIsolationMode = isolationMode;
-    }
-
-    /**
      * Implementation of {@link CryptoApi#isEncryptionEnabledInRoom}.
      */
     public async isEncryptionEnabledInRoom(roomId: string): Promise<boolean> {
@@ -468,14 +442,6 @@ export class RustCrypto extends TypedEventEmitter<RustCryptoEvents, CryptoEventH
     public async getOwnDeviceKeys(): Promise<OwnDeviceKeys> {
         const keys = this.olmMachine.identityKeys;
         return { ed25519: keys.ed25519.toBase64(), curve25519: keys.curve25519.toBase64() };
-    }
-
-    public prepareToEncrypt(room: Room): void {
-        const encryptor = this.roomEncryptors[room.roomId];
-
-        if (encryptor) {
-            encryptor.prepareForEncryption(this.globalBlacklistUnverifiedDevices, this.deviceIsolationMode);
-        }
     }
 
     public forceDiscardSession(roomId: string): Promise<void> {
@@ -637,89 +603,6 @@ export class RustCrypto extends TypedEventEmitter<RustCryptoEvents, CryptoEventH
     }
 
     /**
-     * Implementation of {@link CryptoApi#getTrustCrossSignedDevices}.
-     */
-    public getTrustCrossSignedDevices(): boolean {
-        return this._trustCrossSignedDevices;
-    }
-
-    /**
-     * Implementation of {@link CryptoApi#setTrustCrossSignedDevices}.
-     */
-    public setTrustCrossSignedDevices(val: boolean): void {
-        this._trustCrossSignedDevices = val;
-        // TODO: legacy crypto goes through the list of known devices and emits DeviceVerificationChanged
-        //  events. Maybe we need to do the same?
-    }
-
-    /**
-     * Mark the given device as locally verified.
-     *
-     * Implementation of {@link CryptoApi#setDeviceVerified}.
-     */
-    public async setDeviceVerified(userId: string, deviceId: string, verified = true): Promise<void> {
-        const device: RustSdkCryptoJs.Device | undefined = await this.olmMachine.getDevice(
-            new RustSdkCryptoJs.UserId(userId),
-            new RustSdkCryptoJs.DeviceId(deviceId),
-        );
-
-        if (!device) {
-            throw new Error(`Unknown device ${userId}|${deviceId}`);
-        }
-        try {
-            await device.setLocalTrust(
-                verified ? RustSdkCryptoJs.LocalTrust.Verified : RustSdkCryptoJs.LocalTrust.Unset,
-            );
-        } finally {
-            device.free();
-        }
-    }
-
-    /**
-     * Mark the given device as locally blocked.
-     *
-     * Implementation of {@link CryptoApi#setDeviceBlocked}.
-     */
-    public async setDeviceBlocked(userId: string, deviceId: string, blocked = true): Promise<void> {
-        const device: RustSdkCryptoJs.Device | undefined = await this.olmMachine.getDevice(
-            new RustSdkCryptoJs.UserId(userId),
-            new RustSdkCryptoJs.DeviceId(deviceId),
-        );
-
-        if (!device) {
-            throw new Error(`Unknown device ${userId}|${deviceId}`);
-        }
-        try {
-            await device.setLocalTrust(
-                blocked ? RustSdkCryptoJs.LocalTrust.BlackListed : RustSdkCryptoJs.LocalTrust.Unset,
-            );
-        } finally {
-            device.free();
-        }
-    }
-
-    /**
-     * Blindly cross-sign one of our other devices.
-     *
-     * Implementation of {@link CryptoApi#crossSignDevice}.
-     */
-    public async crossSignDevice(deviceId: string): Promise<void> {
-        const device: RustSdkCryptoJs.Device | undefined = await this.olmMachine.getDevice(
-            new RustSdkCryptoJs.UserId(this.userId),
-            new RustSdkCryptoJs.DeviceId(deviceId),
-        );
-        if (!device) {
-            throw new Error(`Unknown device ${deviceId}`);
-        }
-        try {
-            const outgoingRequest: RustSdkCryptoJs.SignatureUploadRequest = await device.verify();
-            await this.outgoingRequestProcessor.makeOutgoingRequest(outgoingRequest);
-        } finally {
-            device.free();
-        }
-    }
-
-    /**
      * Implementation of {@link CryptoApi#getDeviceVerificationStatus}.
      */
     public async getDeviceVerificationStatus(
@@ -766,61 +649,6 @@ export class RustCrypto extends TypedEventEmitter<RustCryptoEvents, CryptoEventH
     }
 
     /**
-     * Implementation of {@link CryptoApi#pinCurrentUserIdentity}.
-     */
-    public async pinCurrentUserIdentity(userId: string): Promise<void> {
-        const userIdentity: RustSdkCryptoJs.OtherUserIdentity | RustSdkCryptoJs.OwnUserIdentity | undefined =
-            await this.getOlmMachineOrThrow().getIdentity(new RustSdkCryptoJs.UserId(userId));
-
-        if (userIdentity === undefined) {
-            throw new Error("Cannot pin identity of unknown user");
-        }
-
-        if (userIdentity instanceof RustSdkCryptoJs.OwnUserIdentity) {
-            throw new Error("Cannot pin identity of own user");
-        }
-
-        await userIdentity.pinCurrentMasterKey();
-    }
-
-    /**
-     * Implementation of {@link CryptoApi#withdrawVerificationRequirement}.
-     */
-    public async withdrawVerificationRequirement(userId: string): Promise<void> {
-        const userIdentity: RustSdkCryptoJs.OtherUserIdentity | RustSdkCryptoJs.OwnUserIdentity | undefined =
-            await this.getOlmMachineOrThrow().getIdentity(new RustSdkCryptoJs.UserId(userId));
-
-        if (userIdentity === undefined) {
-            throw new Error("Cannot withdraw verification of unknown user");
-        }
-
-        await userIdentity.withdrawVerification();
-    }
-
-    /**
-     * Implementation of {@link CryptoApi#getUserCrossSigningKeys}.
-     */
-    public async getUserCrossSigningKeys(userId: string): Promise<Partial<CrossSigningKeys> | null> {
-        const userIdentity = await this.getOlmMachineOrThrow().getIdentity(new RustSdkCryptoJs.UserId(userId));
-
-        if (!userIdentity) {
-            return null;
-        }
-
-        const result: Partial<CrossSigningKeys> = {
-            master_key: JSON.parse(userIdentity.masterKey),
-            self_signing_key: JSON.parse(userIdentity.selfSigningKey),
-        };
-
-        // The USK is only visible for our own identity
-        if ("userSigningKey" in userIdentity) {
-            result.user_signing_key = JSON.parse(userIdentity.userSigningKey);
-        }
-
-        return result;
-    }
-
-    /**
      * Implementation of {@link CryptoApi#isCrossSigningReady}
      */
     public async isCrossSigningReady(): Promise<boolean> {
@@ -837,58 +665,6 @@ export class RustCrypto extends TypedEventEmitter<RustCryptoEvents, CryptoEventH
         // Cross-signing is ready if the public identity is trusted, and the private keys
         // are either cached, or accessible via secret-storage.
         return identityVerified && (hasKeysInCache || privateKeysInSecretStorage);
-    }
-
-    /**
-     * Implementation of {@link CryptoApi#getCrossSigningKeyId}
-     */
-    public async getCrossSigningKeyId(type: CrossSigningKey = CrossSigningKey.Master): Promise<string | null> {
-        const userIdentity = await this.getOwnIdentity();
-        if (!userIdentity) {
-            // The public keys are not available on this device
-            return null;
-        }
-
-        try {
-            const crossSigningStatus: RustSdkCryptoJs.CrossSigningStatus = await this.olmMachine.crossSigningStatus();
-
-            const privateKeysOnDevice =
-                crossSigningStatus.hasMaster && crossSigningStatus.hasUserSigning && crossSigningStatus.hasSelfSigning;
-
-            if (!privateKeysOnDevice) {
-                // The private keys are not available on this device
-                return null;
-            }
-
-            if (!userIdentity.isVerified()) {
-                // We have both public and private keys, but they don't match!
-                return null;
-            }
-
-            let key: string;
-            switch (type) {
-                case CrossSigningKey.Master:
-                    key = userIdentity.masterKey;
-                    break;
-                case CrossSigningKey.SelfSigning:
-                    key = userIdentity.selfSigningKey;
-                    break;
-                case CrossSigningKey.UserSigning:
-                    key = userIdentity.userSigningKey;
-                    break;
-                default:
-                    // Unknown type
-                    return null;
-            }
-
-            const parsedKey: CrossSigningKeyInfo = JSON.parse(key);
-            // `keys` is an object with { [`ed25519:${pubKey}`]: pubKey }
-            // We assume only a single key, and we want the bare form without type
-            // prefix, so we select the values.
-            return Object.values(parsedKey.keys)[0];
-        } finally {
-            userIdentity.free();
-        }
     }
 
     /**
@@ -1336,27 +1112,6 @@ export class RustCrypto extends TypedEventEmitter<RustCryptoEvents, CryptoEventH
     }
 
     /**
-     * Store the backup decryption key.
-     *
-     * Implementation of {@link CryptoApi#storeSessionBackupPrivateKey}.
-     *
-     * @param key - the backup decryption key
-     * @param version - the backup version for this key.
-     */
-    public async storeSessionBackupPrivateKey(key: Uint8Array, version?: string): Promise<void> {
-        const base64Key = encodeBase64(key);
-
-        if (!version) {
-            throw new Error("storeSessionBackupPrivateKey: version is required");
-        }
-
-        await this.backupManager.saveBackupDecryptionKey(
-            RustSdkCryptoJs.BackupDecryptionKey.fromBase64(base64Key),
-            version,
-        );
-    }
-
-    /**
      * Implementation of {@link CryptoApi#loadSessionBackupPrivateKeyFromSecretStorage}.
      */
     public async loadSessionBackupPrivateKeyFromSecretStorage(): Promise<void> {
@@ -1437,24 +1192,6 @@ export class RustCrypto extends TypedEventEmitter<RustCryptoEvents, CryptoEventH
     }
 
     /**
-     * Implementation of {@link CryptoApi#disableKeyStorage}.
-     */
-    public async disableKeyStorage(): Promise<void> {
-        // Get the key backup version we're using
-        const info = await this.getKeyBackupInfo();
-        if (info?.version) {
-            await this.deleteKeyBackupVersion(info.version);
-        } else {
-            this.logger.error("Can't delete key backup version: no version available");
-        }
-
-        // also turn off 4S, since this is also storing keys on the server.
-        await this.deleteSecretStorage();
-
-        await this.dehydratedDeviceManager.delete();
-    }
-
-    /**
      * Signs the given object with the current device and current identity (if available).
      * As defined in {@link https://spec.matrix.org/v1.8/appendices/#signing-json | Signing JSON}.
      *
@@ -1471,7 +1208,7 @@ export class RustCrypto extends TypedEventEmitter<RustCryptoEvents, CryptoEventH
 
         const userSignatures = sigs.get(this.userId) || {};
 
-        const canonalizedJson = anotherjson.stringify(obj);
+        const canonalizedJson = canonicalJson(obj);
         const signatures: RustSdkCryptoJs.Signatures = await this.olmMachine.sign(canonalizedJson);
 
         const map = JSON.parse(signatures.asJSON());
@@ -1480,25 +1217,6 @@ export class RustCrypto extends TypedEventEmitter<RustCryptoEvents, CryptoEventH
 
         if (unsigned !== undefined) obj.unsigned = unsigned;
         obj.signatures = Object.fromEntries(sigs.entries());
-    }
-
-    /**
-     * Implementation of {@link CryptoApi#restoreKeyBackupWithPassphrase}.
-     */
-    public async restoreKeyBackupWithPassphrase(
-        passphrase: string,
-        opts?: KeyBackupRestoreOpts,
-    ): Promise<KeyBackupRestoreResult> {
-        const backupInfo = await this.backupManager.getServerBackupInfo();
-        if (!backupInfo?.version) {
-            throw new Error("No backup info available");
-        }
-
-        const privateKey = await keyFromAuthData(backupInfo.auth_data, passphrase);
-
-        // Cache the key
-        await this.storeSessionBackupPrivateKey(privateKey, backupInfo.version);
-        return this.restoreKeyBackup(opts);
     }
 
     /**
@@ -1610,51 +1328,6 @@ export class RustCrypto extends TypedEventEmitter<RustCryptoEvents, CryptoEventH
         );
 
         return batch;
-    }
-
-    /**
-     * Implementation of {@link CryptoApi#resetEncryption}.
-     */
-    public async resetEncryption(authUploadDeviceSigningKeys: UIAuthCallback<void>): Promise<void> {
-        this.logger.debug("resetEncryption: resetting encryption");
-
-        // Delete the dehydrated device, since any existing one will be signed
-        // by the wrong cross-signing key
-        void this.dehydratedDeviceManager.delete();
-
-        // Disable backup, and delete all the backups from the server
-        await this.backupManager.deleteAllKeyBackupVersions();
-
-        await this.deleteSecretStorage();
-
-        // Reset the cross-signing keys
-        await this.crossSigningIdentity.bootstrapCrossSigning({
-            setupNewCrossSigning: true,
-            authUploadDeviceSigningKeys,
-        });
-
-        // Create a new key backup
-        await this.resetKeyBackup();
-
-        this.logger.debug("resetEncryption: ended");
-    }
-
-    /**
-     * Removes the secret storage key, default key pointer and all (known) secret storage data
-     * from the user's account data
-     */
-    private async deleteSecretStorage(): Promise<void> {
-        // Remove the stored secrets in the secret storage
-        await this.secretStorage.store("m.cross_signing.master", null);
-        await this.secretStorage.store("m.cross_signing.self_signing", null);
-        await this.secretStorage.store("m.cross_signing.user_signing", null);
-        await this.secretStorage.store("m.megolm_backup.v1", null);
-
-        // Remove the recovery key
-        const defaultKeyId = await this.secretStorage.getDefaultKeyId();
-        if (defaultKeyId) await this.secretStorage.store(`m.secret_storage.key.${defaultKeyId}`, null);
-        // Disable the recovery key and the secret storage
-        await this.secretStorage.setDefaultKeyId(null);
     }
 
     /**

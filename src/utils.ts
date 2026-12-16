@@ -18,20 +18,17 @@ limitations under the License.
  * This is an internal module.
  */
 
-import promiseRetry from "p-retry";
-
-import { type IEvent, type MatrixEvent } from "./models/event.ts";
-import { M_TIMESTAMP } from "./@types/location.ts";
+import { type IEvent } from "./models/event.ts";
 import { type BaseLogger } from "./logger.ts";
 import { removeHiddenChars } from "./utils/homoglyph.ts";
 
 // Dependency-free helpers live in a leaf module so that the IndexedDB store worker can use them without the
-// homoglyph table and `p-retry`. Re-exported here so that their public names do not move.
+// homoglyph table. Re-exported here so that their public names do not move.
 export { deepCopy, isSupportedReceiptType, MapWithDefault, promiseTry, recursiveMapToObject } from "./utils/leaf.ts";
 // Look-alike folding without the `unhomoglyph` package; see the module for details.
 export { removeHiddenChars } from "./utils/homoglyph.ts";
 
-const interns = new Map<string, string>();
+const interns = /*#__PURE__*/ new Map<string, string>();
 
 /**
  * Internalises a string, reusing a known pointer or storing the pointer
@@ -80,18 +77,6 @@ export function encodeParams(params: QueryDict, urlSearchParams?: URLSearchParam
 }
 
 export type QueryDict = Record<string, string[] | string | number | boolean | undefined>;
-
-/**
- * Replace a stable parameter with the unstable naming for params
- */
-export function replaceParam(stable: string, unstable: string, dict: QueryDict): QueryDict {
-    const result = {
-        ...dict,
-        [unstable]: dict[stable],
-    };
-    delete result[stable];
-    return result;
-}
 
 /**
  * Decode a query string in `application/x-www-form-urlencoded` format.
@@ -442,35 +427,6 @@ export async function chunkPromises<T>(fns: (() => Promise<T>)[], chunkSize: num
     return results;
 }
 
-/**
- * Retries the function until it succeeds or is interrupted. The given function must return
- * a promise which throws/rejects on error, otherwise the retry will assume the request
- * succeeded. The promise chain returned will contain the successful promise. The given function
- * should always return a new promise.
- * @param promiseFn - The function to call to get a fresh promise instance. Takes an
- * attempt count as an argument, for logging/debugging purposes.
- * @param shouldRetry - Optional function which is called with the error the latest rejection from promiseFn,
- * retrying will ba aborted if this return false.
- * @returns The promise for the retried operation.
- */
-export function simpleRetryOperation<T>(
-    promiseFn: (attempt: number) => Promise<T>,
-    shouldRetry?: (e: unknown) => boolean,
-): Promise<T> {
-    return promiseRetry(
-        (attempt: number) => {
-            return promiseFn(attempt);
-        },
-        {
-            retries: Infinity,
-            shouldRetry: shouldRetry ? ({ error }): boolean => shouldRetry(error) : undefined,
-            factor: 2,
-            minTimeout: 3000, // ms
-            maxTimeout: 15000, // ms
-        },
-    );
-}
-
 // String averaging inspired by https://stackoverflow.com/a/2510816
 // Dev note: We make the alphabet a string because it's easier to write syntactically
 // than arrays. Thankfully, strings implement the useful parts of the Array interface
@@ -480,7 +436,7 @@ export function simpleRetryOperation<T>(
  * The default alphabet used by string averaging in this SDK. This matches
  * all usefully printable ASCII characters (0x20-0x7E, inclusive).
  */
-export const DEFAULT_ALPHABET = ((): string => {
+export const DEFAULT_ALPHABET = /*#__PURE__*/ ((): string => {
     let str = "";
     for (let c = 0x20; c <= 0x7e; c++) {
         str += String.fromCharCode(c);
@@ -659,18 +615,6 @@ export function recursivelyAssign<T1 extends T2, T2 extends Record<string, any>>
         }
     }
     return target;
-}
-
-function getContentTimestampWithFallback(event: MatrixEvent): number {
-    return M_TIMESTAMP.findIn<number>(event.getContent()) ?? -1;
-}
-
-/**
- * Sort events by their content m.ts property
- * Latest timestamp first
- */
-export function sortEventsByLatestContentTimestamp(left: MatrixEvent, right: MatrixEvent): number {
-    return getContentTimestampWithFallback(right) - getContentTimestampWithFallback(left);
 }
 
 /**

@@ -43,4 +43,4 @@ type EventHandlerMap = {
  * See: https://github.com/vector-im/element-web/issues/18423
  */
 class LocalStorageErrorsEventsEmitter extends TypedEventEmitter<LocalStorageErrors, EventHandlerMap> {}
-export const localStorageErrorsEventsEmitter = new LocalStorageErrorsEventsEmitter();
+export const localStorageErrorsEventsEmitter = /*#__PURE__*/ new LocalStorageErrorsEventsEmitter();

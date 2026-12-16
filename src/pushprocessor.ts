@@ -117,7 +117,7 @@ const DEFAULT_OVERRIDE_RULES: Record<string, IPushRule> = {
 };
 
 // A special rule id for `EXPECTED_DEFAULT_OVERRIDE_RULE_IDS` and friends which denotes where user-defined rules live in the order.
-const UserDefinedRules = Symbol("UserDefinedRules");
+const UserDefinedRules = /*#__PURE__*/ Symbol("UserDefinedRules");
 
 type OrderedRules = Array<string | typeof UserDefinedRules>;
 
@@ -385,7 +385,7 @@ export class PushProcessor {
         toRemoveKeys.forEach((k) => this.parsedKeys.delete(k));
     }
 
-    private static cachedGlobMatchers = new Map<string, GlobMatcher>(); // `${alignToWordBoundary}-${glob}`: matcher
+    private static cachedGlobMatchers = /*#__PURE__*/ new Map<string, GlobMatcher>(); // `${alignToWordBoundary}-${glob}`: matcher
 
     private matchingRuleFromKindSet(ev: MatrixEvent, kindset: PushRuleSet): IAnnotatedPushRule | null {
         for (const kind of RULEKINDS_IN_ORDER) {
@@ -803,51 +803,10 @@ export class PushProcessor {
         return !rule.conditions?.some((cond) => !this.eventFulfillsCondition(cond, ev));
     }
 
-    /**
-     * Get the user's push actions for the given event
-     */
-    public actionsForEvent(ev: MatrixEvent): IActionsObject {
-        const { actions } = this.pushActionsForEventAndRulesets(ev, this.client.pushRules);
-        return actions || ({} as IActionsObject);
-    }
-
     public actionsAndRuleForEvent(ev: MatrixEvent): {
         actions?: IActionsObject;
         rule?: IAnnotatedPushRule;
     } {
         return this.pushActionsForEventAndRulesets(ev, this.client.pushRules);
-    }
-
-    /**
-     * Get one of the users push rules by its ID
-     *
-     * @param ruleId - The ID of the rule to search for
-     * @returns The push rule, or null if no such rule was found
-     */
-    public getPushRuleById(ruleId: string): IPushRule | null {
-        const result = this.getPushRuleAndKindById(ruleId);
-        return result?.rule ?? null;
-    }
-
-    /**
-     * Get one of the users push rules by its ID
-     *
-     * @param ruleId - The ID of the rule to search for
-     * @returns rule The push rule, or null if no such rule was found
-     * @returns kind - The PushRuleKind of the rule to search for
-     */
-    public getPushRuleAndKindById(ruleId: string): { rule: IPushRule; kind: PushRuleKind } | null {
-        for (const scope of ["global"] as const) {
-            if (this.client.pushRules?.[scope] === undefined) continue;
-
-            for (const kind of RULEKINDS_IN_ORDER) {
-                if (this.client.pushRules[scope][kind] === undefined) continue;
-
-                for (const rule of this.client.pushRules[scope][kind]) {
-                    if (rule.rule_id === ruleId) return { rule, kind };
-                }
-            }
-        }
-        return null;
     }
 }

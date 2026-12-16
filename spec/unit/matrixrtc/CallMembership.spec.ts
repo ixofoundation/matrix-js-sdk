@@ -18,29 +18,11 @@ import { type RtcMembershipData, type SessionMembershipData } from "../../../src
 import { type IContent, type MatrixEvent } from "../../../src/models/event.ts";
 import { EventType } from "../../../src/@types/event.ts";
 import { CallMembership, DEFAULT_EXPIRE_DURATION } from "../../../src/matrixrtc/CallMembership.ts";
-import { type Transport } from "../../../src/matrixrtc/types.ts";
 
 function createCallMembership(ev: MatrixEvent, content: IContent): CallMembership {
     vi.mocked(ev.getContent).mockReturnValue(content);
     const data = CallMembership.membershipDataFromMatrixEvent(ev);
     return new CallMembership(ev, data, ["xx"], "(deprecated)");
-}
-
-/**
- * Tests that `getTransport` picks the `m.livekit` transport, else the `livekit` one, else the first,
- * for the kind of membership that `withTransports` builds from a list of transports.
- */
-function testGetTransport(withTransports: (transports: Transport[]) => CallMembership): void {
-    const other = { type: "this_is_a_mock_transport" };
-    const livekit = { type: "livekit", url: "wss://legacy.example.org" };
-    const mLivekit = { type: "m.livekit", url: "wss://example.org" };
-    it.each([
-        ["gets the first transport without a LiveKit one", [other], other],
-        ["prefers the m.livekit transport", [livekit, mLivekit], mLivekit],
-        ["falls back to the livekit transport", [other, livekit], livekit],
-    ])("%s", (_name, transports, expected) => {
-        expect(withTransports(transports).getTransport()).toStrictEqual(expected);
-    });
 }
 
 describe("CallMembership", () => {
@@ -129,23 +111,7 @@ describe("CallMembership", () => {
             vi.mocked(fakeEvent.getContent).mockReturnValue(content);
             const membership = await CallMembership.parseFromEvent(fakeEvent);
             expect(membership.transports).toEqual([]);
-            expect(membership.getTransport()).toBeUndefined();
             expect(membership.backendIdentities).toEqual([]);
-        });
-
-        describe("getTransport", () => {
-            const mockFocus = { type: "this_is_a_mock_focus" };
-            it("gets the correct active transport from session membership", () => {
-                const membership = createCallMembership(makeMockEvent(), {
-                    ...membershipTemplate,
-                    foci_preferred: [mockFocus],
-                    focus_active: { type: "livekit", focus_selection: "multi_sfu" },
-                });
-                expect(membership.getTransport()).toStrictEqual(mockFocus);
-            });
-            testGetTransport((transports) =>
-                createCallMembership(makeMockEvent(), { ...membershipTemplate, foci_preferred: transports }),
-            );
         });
 
         describe("correct values from computed fields", () => {
@@ -189,101 +155,6 @@ describe("CallMembership", () => {
             });
             it("returns correct deviceId", () => {
                 expect(membership.deviceId).toBe("AAAAAAA");
-            });
-            it("returns correct call intent", () => {
-                expect(membership.intent).toBe("m.audio");
-                expect(membership.callIntent).toBe("audio");
-            });
-            it("normalises the legacy intent values", () => {
-                const audio = createCallMembership(makeMockEvent(), {
-                    ...membershipTemplate,
-                    "m.call.intent": "audio",
-                });
-                expect(audio.intent).toBe("m.audio");
-                expect(audio.callIntent).toBe("audio");
-                const video = createCallMembership(makeMockEvent(), {
-                    ...membershipTemplate,
-                    "m.call.intent": "video",
-                });
-                expect(video.intent).toBe("m.video");
-                expect(video.callIntent).toBe("video");
-            });
-            it("does not normalise custom intent values", () => {
-                const audio = createCallMembership(makeMockEvent(), {
-                    ...membershipTemplate,
-                    "m.call.intent": "voice",
-                });
-                expect(audio.intent).toBe("voice");
-                expect(audio.callIntent).toBe("voice");
-            });
-            it("returns undefined intent if not advertised", () => {
-                const withoutIntent = createCallMembership(makeMockEvent(), {
-                    ...membershipTemplate,
-                    "m.call.intent": undefined,
-                });
-                expect(withoutIntent.intent).toBeUndefined();
-                expect(withoutIntent.callIntent).toBeUndefined();
-            });
-            it("returns undefined intent if type is not m.call", () => {
-                const membership = createCallMembership(makeMockEvent(), {
-                    ...membershipTemplate,
-                    "slot_id": "foo.bar#foobar",
-                    "application": "foo.bar",
-                    "m.call.intent": "m.audio",
-                });
-                expect(membership.intent).toBeUndefined();
-                expect(membership.callIntent).toBeUndefined();
-            });
-            it("returns undefined intent if it is not a string", () => {
-                const invalidIntent = createCallMembership(makeMockEvent(), {
-                    ...membershipTemplate,
-                    "m.call.intent": 42,
-                });
-                expect(invalidIntent.intent).toBeUndefined();
-                expect(invalidIntent.callIntent).toBeUndefined();
-            });
-            it("returns correct call capabilities", () => {
-                expect(membership.callCapabilities).toStrictEqual(["m.render_audio", "m.render_video"]);
-            });
-            it("returns undefined call capabilities if not advertised", () => {
-                const withoutCapabilities = createCallMembership(makeMockEvent(), {
-                    ...membershipTemplate,
-                    capabilities: undefined,
-                });
-                expect(withoutCapabilities.callCapabilities).toBeUndefined();
-            });
-            it("returns undefined call capabilities if it is not an array", () => {
-                const invalidCapabilities = createCallMembership(makeMockEvent(), {
-                    ...membershipTemplate,
-                    capabilities: "m.render_audio",
-                });
-                expect(invalidCapabilities.callCapabilities).toBeUndefined();
-            });
-            it("returns undefined call capabilities if an entry is not a string", () => {
-                const invalidCapabilities = createCallMembership(makeMockEvent(), {
-                    ...membershipTemplate,
-                    capabilities: ["m.render_audio", 42],
-                });
-                expect(invalidCapabilities.callCapabilities).toBeUndefined();
-            });
-            it("returns correct applicationData", () => {
-                expect(membership.applicationData).toStrictEqual({
-                    "type": "m.call",
-                    "m.call.intent": "audio",
-                    "capabilities": ["m.render_audio", "m.render_video"],
-                });
-            });
-            it("returns the application's own top-level data in applicationData", () => {
-                const withData = createCallMembership(makeMockEvent(), {
-                    ...membershipTemplate,
-                    "org.example.key": { nested: true },
-                });
-                expect(withData.applicationData).toStrictEqual({
-                    "org.example.key": { nested: true },
-                    "type": "m.call",
-                    "m.call.intent": "audio",
-                    "capabilities": ["m.render_audio", "m.render_video"],
-                });
             });
             it("returns correct scope", () => {
                 expect(membership.scope).toBe("m.room");
@@ -528,105 +399,6 @@ describe("CallMembership", () => {
             it("returns correct deviceId", () => {
                 expect(membership.deviceId).toBe("AAAAAAA");
             });
-            it("returns correct call intent", () => {
-                expect(membership.intent).toBe("m.audio");
-                expect(membership.callIntent).toBe("audio");
-            });
-            it("reads the MSC4196 intent key", () => {
-                const spec = createCallMembership(makeMockEvent(), {
-                    ...membershipTemplate,
-                    application: { type: "m.call", intent: "m.audio" },
-                });
-                expect(spec.intent).toBe("m.audio");
-                expect(spec.callIntent).toBe("audio");
-            });
-            it("prefers the intent key over the legacy m.call.intent key", () => {
-                const both = createCallMembership(makeMockEvent(), {
-                    ...membershipTemplate,
-                    application: { "type": "m.call", "intent": "m.audio", "m.call.intent": "video" },
-                });
-                expect(both.intent).toBe("m.audio");
-                expect(both.callIntent).toBe("audio");
-            });
-            it("normalises the legacy intent values", () => {
-                const legacy = createCallMembership(makeMockEvent(), {
-                    ...membershipTemplate,
-                    application: { "type": "m.call", "m.call.intent": "video" },
-                });
-                expect(legacy.intent).toBe("m.video");
-                expect(legacy.callIntent).toBe("video");
-            });
-            it("does not normalise custom intent values", () => {
-                const legacy = createCallMembership(makeMockEvent(), {
-                    ...membershipTemplate,
-                    application: { "type": "m.call", "m.call.intent": "voice" },
-                });
-                expect(legacy.intent).toBe("voice");
-                expect(legacy.callIntent).toBe("voice");
-            });
-            it("returns undefined intent if not advertised", () => {
-                const membership = createCallMembership(makeMockEvent(), {
-                    ...membershipTemplate,
-                    application: { type: "m.call" },
-                });
-                expect(membership.intent).toBeUndefined();
-                expect(membership.callIntent).toBeUndefined();
-            });
-            it("returns undefined intent if type is not m.call", () => {
-                const withoutIntent = createCallMembership(makeMockEvent(), {
-                    ...membershipTemplate,
-                    slot_id: "foo.bar#foobar",
-                    application: { type: "foo.bar", intent: "m.audio" },
-                });
-                expect(withoutIntent.intent).toBeUndefined();
-                expect(withoutIntent.callIntent).toBeUndefined();
-            });
-            it("returns undefined intent if it is not a string", () => {
-                const invalidStableIntent = createCallMembership(makeMockEvent(), {
-                    ...membershipTemplate,
-                    application: { type: "m.call", intent: 42 },
-                });
-                expect(invalidStableIntent.intent).toBeUndefined();
-                expect(invalidStableIntent.callIntent).toBeUndefined();
-                const invalidUnstableIntent = createCallMembership(makeMockEvent(), {
-                    ...membershipTemplate,
-                    application: { "type": "m.call", "m.call.intent": 42 },
-                });
-                expect(invalidUnstableIntent.intent).toBeUndefined();
-                expect(invalidUnstableIntent.callIntent).toBeUndefined();
-            });
-            it("returns correct call capabilities", () => {
-                expect(membership.callCapabilities).toStrictEqual(["m.render_audio", "m.render_video"]);
-            });
-            it("returns undefined call capabilities if not advertised", () => {
-                const withoutCapabilities = createCallMembership(makeMockEvent(), {
-                    ...membershipTemplate,
-                    application: { "type": "m.call", "m.call.intent": "audio" },
-                });
-                expect(withoutCapabilities.callCapabilities).toBeUndefined();
-            });
-            it("returns undefined call capabilities if it is not an array", () => {
-                const invalidCapabilities = createCallMembership(makeMockEvent(), {
-                    ...membershipTemplate,
-                    application: { type: "m.call", capabilities: "m.render_audio" },
-                });
-                expect(invalidCapabilities.callCapabilities).toBeUndefined();
-            });
-            it("returns undefined call capabilities if an entry is not a string", () => {
-                const invalidCapabilities = createCallMembership(makeMockEvent(), {
-                    ...membershipTemplate,
-                    application: { type: "m.call", capabilities: ["m.render_audio", 42] },
-                });
-                expect(invalidCapabilities.callCapabilities).toBeUndefined();
-            });
-            it("returns correct applicationData", () => {
-                expect(membership.applicationData).toStrictEqual({
-                    "type": "m.call",
-                    "m.call.id": "",
-                    "m.call.intent": "audio",
-                    "capabilities": ["m.render_audio", "m.render_video"],
-                });
-            });
             it("returns correct scope", () => {
                 expect(membership.scope).toBe(undefined);
             });
@@ -684,14 +456,6 @@ describe("CallMembership", () => {
                 "b26mhWogBA/nZZLXqXYD9AQLx3Wp5nbFPiZSiIFyGu0",
                 "@alice:example.org:AAAAAAA",
             ]);
-        });
-        describe("getTransport", () => {
-            testGetTransport((transports) =>
-                createCallMembership(makeMockEvent(), {
-                    ...membershipTemplate,
-                    transports: { published: transports, can_subscribe: [] },
-                }),
-            );
         });
     });
 });

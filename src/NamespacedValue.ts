@@ -70,17 +70,6 @@ export class NamespacedValue<S extends string, U extends string> {
         }
         return val;
     }
-
-    public includedIn(arr: any[]): boolean {
-        let included = false;
-        if (this.name) {
-            included = arr.includes(this.name);
-        }
-        if (!included && this.altName) {
-            included = arr.includes(this.altName);
-        }
-        return included;
-    }
 }
 
 export class ServerControlledNamespacedValue<S extends string, U extends string> extends NamespacedValue<S, U> {

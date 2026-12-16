@@ -23,13 +23,8 @@ import { logger } from "../logger.ts";
 import { TypedEventEmitter } from "./typed-event-emitter.ts";
 import { EventType } from "../@types/event.ts";
 import { KnownMembership, type Membership } from "../@types/membership.ts";
-
-export enum RoomMemberEvent {
-    Membership = "RoomMember.membership",
-    Name = "RoomMember.name",
-    PowerLevel = "RoomMember.powerLevel",
-    Typing = "RoomMember.typing",
-}
+import { RoomMemberEvent } from "./room-member-constants.ts";
+export { RoomMemberEvent } from "./room-member-constants.ts";
 
 export type RoomMemberEventHandlerMap = {
     /**
@@ -324,14 +319,6 @@ export class RoomMember extends TypedEventEmitter<RoomMemberEvent, RoomMemberEve
      */
     public getLastModifiedTime(): number {
         return this.modified;
-    }
-
-    public isKicked(): boolean {
-        return (
-            this.membership === KnownMembership.Leave &&
-            this.events.member !== undefined &&
-            this.events.member.getSender() !== this.events.member.getStateKey()
-        );
     }
 
     /**

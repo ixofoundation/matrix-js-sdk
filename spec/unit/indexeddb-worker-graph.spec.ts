@@ -132,8 +132,8 @@ describe("IndexedDB store worker import graph", () => {
         expect(graph.files).not.toContain(file);
     });
 
-    it("uses no third-party package other than loglevel", () => {
-        expect(graph.packages).toEqual(["loglevel"]);
+    it("uses no third-party package", () => {
+        expect(graph.packages).toEqual([]);
     });
 
     it("reaches exactly these files", () => {

@@ -38,7 +38,7 @@ import { HOMOGLYPH_TABLE } from "./homoglyph-data.ts";
 // Zero width no-break space (BOM) U+FEFF
 // Blank/invisible characters (U2800, U2062-U2063)
 // eslint-disable-next-line no-misleading-character-class
-export const HIDDEN_CHARS_REGEX = /[ -‏‪- ̀-ͯ﻿؜⠀⁢-⁣\s]/g;
+export const HIDDEN_CHARS_REGEX = /[\u2000-\u200F\u202A-\u202F\u0300-\u036F\uFEFF\u061C\u2800\u2062-\u2063\s]/g;
 
 let table: Map<string, string> | undefined;
 
@@ -87,6 +87,12 @@ function foldHomoglyphs(str: string): string {
     return out;
 }
 
+/** Bound of the {@link removeHiddenChars} result cache (entries). Cleared as a whole when full. */
+const HIDDEN_CHARS_CACHE_SIZE = 10_000;
+/** Longer inputs are not cached (they are rare: display names are short). */
+const HIDDEN_CHARS_CACHE_MAX_INPUT = 256;
+const hiddenCharsCache = /*#__PURE__*/ new Map<string, string>();
+
 /**
  * Removes zero width chars, diacritics and whitespace from the string
  * Also applies an unhomoglyph on the string, to prevent similar looking chars
@@ -95,7 +101,17 @@ function foldHomoglyphs(str: string): string {
  */
 export function removeHiddenChars(str: string): string {
     if (typeof str === "string") {
-        return foldHomoglyphs(str.normalize("NFD").replace(HIDDEN_CHARS_REGEX, ""));
+        // ixo fork: the result depends only on the input string, and the same display names are normalised again
+        // and again during sync (every member of every room, twice per membership event). Remember recent results.
+        let out = hiddenCharsCache.get(str);
+        if (out === undefined) {
+            out = foldHomoglyphs(str.normalize("NFD").replace(HIDDEN_CHARS_REGEX, ""));
+            if (str.length <= HIDDEN_CHARS_CACHE_MAX_INPUT) {
+                if (hiddenCharsCache.size >= HIDDEN_CHARS_CACHE_SIZE) hiddenCharsCache.clear();
+                hiddenCharsCache.set(str, out);
+            }
+        }
+        return out;
     }
     return "";
 }

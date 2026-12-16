@@ -18,22 +18,13 @@ import { type Mocked, type MockedFunction } from "vitest";
 
 import { FetchHttpApi } from "../../../src/http-api/fetch";
 import { TypedEventEmitter } from "../../../src/models/typed-event-emitter";
-import {
-    ClientPrefix,
-    HttpApiEvent,
-    type HttpApiEventHandlerMap,
-    IdentityPrefix,
-    type IHttpOpts,
-    MatrixError,
-    Method,
-} from "../../../src";
+import { ClientPrefix, HttpApiEvent, type HttpApiEventHandlerMap, MatrixError, Method } from "../../../src";
 import { emitPromise } from "../../test-utils/test-utils";
 import { type QueryDict } from "../../../src/utils";
 import { type Logger } from "../../../src/logger";
 
 describe("FetchHttpApi", () => {
     const baseUrl = "http://baseUrl";
-    const idBaseUrl = "http://idBaseUrl";
     const prefix = ClientPrefix.V3;
 
     beforeEach(() => {
@@ -69,64 +60,6 @@ describe("FetchHttpApi", () => {
         const api = new FetchHttpApi(new TypedEventEmitter<any, any>(), { baseUrl, prefix, onlyData: true });
         api.fetch("test");
         expect(spy).toHaveBeenCalled();
-    });
-
-    it("should update identity server base url", () => {
-        const api = new FetchHttpApi<IHttpOpts>(new TypedEventEmitter<any, any>(), { baseUrl, prefix, onlyData: true });
-        expect(api.opts.idBaseUrl).toBeUndefined();
-        api.setIdBaseUrl("https://id.foo.bar");
-        expect(api.opts.idBaseUrl).toBe("https://id.foo.bar");
-    });
-
-    describe("idServerRequest", () => {
-        it("should throw if no idBaseUrl", () => {
-            const api = new FetchHttpApi(new TypedEventEmitter<any, any>(), { baseUrl, prefix, onlyData: true });
-            expect(() => api.idServerRequest(Method.Get, "/test", {}, IdentityPrefix.V2)).toThrow(
-                "No identity server base URL set",
-            );
-        });
-
-        it("should send params as query string for GET requests", () => {
-            const fetchFn = makeMockFetchFn();
-            const api = new FetchHttpApi(new TypedEventEmitter<any, any>(), {
-                baseUrl,
-                idBaseUrl,
-                prefix,
-                fetchFn,
-                onlyData: true,
-            });
-            api.idServerRequest(Method.Get, "/test", { foo: "bar", via: ["a", "b"] }, IdentityPrefix.V2);
-            expect((fetchFn.mock.calls[0][0] as URL).searchParams.get("foo")).toBe("bar");
-            expect((fetchFn.mock.calls[0][0] as URL).searchParams.getAll("via")).toEqual(["a", "b"]);
-        });
-
-        it("should send params as body for non-GET requests", () => {
-            const fetchFn = makeMockFetchFn();
-            const api = new FetchHttpApi(new TypedEventEmitter<any, any>(), {
-                baseUrl,
-                idBaseUrl,
-                prefix,
-                fetchFn,
-                onlyData: true,
-            });
-            const params = { foo: "bar", via: ["a", "b"] };
-            api.idServerRequest(Method.Post, "/test", params, IdentityPrefix.V2);
-            expect((fetchFn.mock.calls[0][0] as URL).searchParams.get("foo")).not.toBe("bar");
-            expect(JSON.parse(fetchFn.mock.calls[0][1]!.body as string)).toStrictEqual(params);
-        });
-
-        it("should add Authorization header if token provided", () => {
-            const fetchFn = makeMockFetchFn();
-            const api = new FetchHttpApi(new TypedEventEmitter<any, any>(), {
-                baseUrl,
-                idBaseUrl,
-                prefix,
-                fetchFn,
-                onlyData: true,
-            });
-            api.idServerRequest(Method.Post, "/test", {}, IdentityPrefix.V2, "token");
-            expect((fetchFn.mock.calls[0][1]!.headers as Record<string, any>).Authorization).toBe("Bearer token");
-        });
     });
 
     it("should complain if constructed without `onlyData: true`", async () => {

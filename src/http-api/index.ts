@@ -196,8 +196,4 @@ export class MatrixHttpApi<O extends IHttpOpts> extends FetchHttpApi<O> {
         }
         return false;
     }
-
-    public getCurrentUploads(): Upload[] {
-        return this.uploads;
-    }
 }

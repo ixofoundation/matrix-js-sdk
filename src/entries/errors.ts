@@ -1,5 +1,5 @@
 /*
-Copyright 2022 - 2023 The Matrix.org Foundation C.I.C.
+Copyright 2026 The Matrix.org Foundation C.I.C.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -15,10 +15,11 @@ limitations under the License.
 */
 
 /**
- * Thrown when an event is unforgivably unparsable.
+ * Entry point `matrix-js-sdk/errors`: the error classes (`MatrixError`, `ConnectionError`, `HTTPError`, ...) and
+ * their helpers. Leaf modules only: importing them does not load the client.
+ *
+ * @packageDocumentation
  */
-export class InvalidEventError extends Error {
-    public constructor(message: string) {
-        super(message);
-    }
-}
+
+export * from "../http-api/errors.ts";
+export * from "../errors.ts";

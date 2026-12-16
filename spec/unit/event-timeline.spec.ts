@@ -181,9 +181,9 @@ describe("EventTimeline", function () {
 
         it("should be able to add events to the end", function () {
             timeline.addEvent(events[0], { toStartOfTimeline: false, addToState: false });
-            const initialIndex = timeline.getBaseIndex();
+            const initialIndex = timeline["baseIndex"];
             timeline.addEvent(events[1], { toStartOfTimeline: false, addToState: false });
-            expect(timeline.getBaseIndex()).toEqual(initialIndex);
+            expect(timeline["baseIndex"]).toEqual(initialIndex);
             expect(timeline.getEvents().length).toEqual(2);
             expect(timeline.getEvents()[0]).toEqual(events[0]);
             expect(timeline.getEvents()[1]).toEqual(events[1]);
@@ -191,9 +191,9 @@ describe("EventTimeline", function () {
 
         it("should be able to add events to the start", function () {
             timeline.addEvent(events[0], { toStartOfTimeline: true, addToState: false });
-            const initialIndex = timeline.getBaseIndex();
+            const initialIndex = timeline["baseIndex"];
             timeline.addEvent(events[1], { toStartOfTimeline: true, addToState: false });
-            expect(timeline.getBaseIndex()).toEqual(initialIndex + 1);
+            expect(timeline["baseIndex"]).toEqual(initialIndex + 1);
             expect(timeline.getEvents().length).toEqual(2);
             expect(timeline.getEvents()[0]).toEqual(events[1]);
             expect(timeline.getEvents()[1]).toEqual(events[0]);
@@ -411,15 +411,15 @@ describe("EventTimeline", function () {
             timeline.addEvent(events[1], { toStartOfTimeline: true, addToState: false });
             timeline.addEvent(events[2], { toStartOfTimeline: false, addToState: false });
             expect(timeline.getEvents().length).toEqual(3);
-            expect(timeline.getBaseIndex()).toEqual(1);
+            expect(timeline["baseIndex"]).toEqual(1);
 
             timeline.removeEvent(events[2].getId()!);
             expect(timeline.getEvents().length).toEqual(2);
-            expect(timeline.getBaseIndex()).toEqual(1);
+            expect(timeline["baseIndex"]).toEqual(1);
 
             timeline.removeEvent(events[1].getId()!);
             expect(timeline.getEvents().length).toEqual(1);
-            expect(timeline.getBaseIndex()).toEqual(0);
+            expect(timeline["baseIndex"]).toEqual(0);
         });
 
         // this is basically https://github.com/vector-im/vector-web/issues/937
@@ -428,10 +428,10 @@ describe("EventTimeline", function () {
         it("should not make baseIndex assplode when removing the last event", function () {
             timeline.addEvent(events[0], { toStartOfTimeline: true, addToState: false });
             timeline.removeEvent(events[0].getId()!);
-            const initialIndex = timeline.getBaseIndex();
+            const initialIndex = timeline["baseIndex"];
             timeline.addEvent(events[1], { toStartOfTimeline: false, addToState: false });
             timeline.addEvent(events[2], { toStartOfTimeline: false, addToState: false });
-            expect(timeline.getBaseIndex()).toEqual(initialIndex);
+            expect(timeline["baseIndex"]).toEqual(initialIndex);
             expect(timeline.getEvents().length).toEqual(2);
         });
     });

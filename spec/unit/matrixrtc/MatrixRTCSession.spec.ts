@@ -155,7 +155,6 @@ describe("MatrixRTCSession", () => {
                 expect(sess?.memberships.length).toEqual(1);
                 expect(sess?.memberships[0].slotDescription.id).toEqual("ROOM");
                 expect(sess?.memberships[0].scope).toEqual(testConfig.testCreateSticky ? undefined : "m.room");
-                expect(sess?.memberships[0].applicationData).toEqual({ type: "m.call" });
                 expect(sess?.memberships[0].deviceId).toEqual("AAAAAAA");
                 expect(sess?.memberships[0].isExpired()).toEqual(false);
                 expect(sess?.slotDescription.id).toEqual("ROOM");
@@ -432,7 +431,6 @@ describe("MatrixRTCSession", () => {
             expect(sess?.memberships.length).toEqual(1);
             expect(sess?.memberships[0].slotDescription.id).toEqual("ROOM");
             expect(sess?.memberships[0].scope).toEqual(undefined);
-            expect(sess?.memberships[0].applicationData).toEqual({ type: "m.call" });
             expect(sess?.memberships[0].deviceId).toEqual("AAAAAAA");
             expect(sess?.memberships[0].isExpired()).toEqual(false);
             expect(sess?.slotDescription.id).toEqual("ROOM");
@@ -550,7 +548,6 @@ describe("MatrixRTCSession", () => {
             expect(memberships[0].sender).toEqual(stickyUserId);
             expect(memberships[0].slotDescription.id).toEqual("ROOM");
             expect(memberships[0].scope).toEqual(undefined);
-            expect(memberships[0].applicationData).toEqual({ type: "m.call" });
             expect(memberships[0].deviceId).toEqual("AAAAAAA");
             expect(memberships[0].isExpired()).toEqual(false);
 
@@ -590,31 +587,6 @@ describe("MatrixRTCSession", () => {
             mockRoom.emit(RoomStickyEventsEvent.Update, [stickyEv], [], []);
             await membershipRecalculated;
             expect(sess.memberships.length).toEqual(2);
-        });
-    });
-
-    describe("getConsensusIntent", () => {
-        it.each([
-            [undefined, undefined, undefined],
-            ["audio", undefined, "m.audio"],
-            ["m.audio", undefined, "m.audio"],
-            ["audio", "m.audio", "m.audio"],
-            ["m.video", "video", "m.video"],
-            ["audio", "video", undefined],
-            ["m.audio", "m.video", undefined],
-            ["custom", "custom", "custom"],
-        ])("gets correct consensus for %s + %s = %s (%s)", async (intentA, intentB, stable) => {
-            vi.useFakeTimers();
-            vi.setSystemTime(4000);
-            const mockRoom = makeMockRoom([
-                Object.assign({}, sessionMembershipTemplate, { "m.call.intent": intentA }),
-                Object.assign({}, sessionMembershipTemplate, { "m.call.intent": intentB }),
-            ]);
-
-            sess = MatrixRTCSession.sessionForSlot(client, mockRoom, callSession);
-            await sess.initialMembershipCalculated;
-            expect(sess.getConsensusIntent()).toEqual(stable);
-            vi.useRealTimers();
         });
     });
 
@@ -738,7 +710,6 @@ describe("MatrixRTCSession", () => {
             sess = MatrixRTCSession.sessionForSlot(client, mockRoom, callSession);
             await sess.initialMembershipCalculated;
 
-            expect(sess.getRtcSlot()).toBeUndefined();
             expect(sess.isSlotClosed()).toBeUndefined();
             expect(sess.isSlotOpen()).toBeUndefined();
         });
@@ -749,7 +720,6 @@ describe("MatrixRTCSession", () => {
             sess = MatrixRTCSession.sessionForSlot(client, mockRoom, callSession);
             mockRoomState(mockRoom, [], slotEvent);
 
-            expect(sess.getRtcSlot()).toEqual(openSlotContent);
             expect(sess.isSlotClosed()).toBe(false);
             expect(sess.isSlotOpen()).toBe(true);
         });
@@ -760,7 +730,6 @@ describe("MatrixRTCSession", () => {
             sess = MatrixRTCSession.sessionForSlot(client, mockRoom, callSession);
             mockRoomState(mockRoom, [], slotEvent);
 
-            expect(sess.getRtcSlot()).toEqual(closedSlotContent);
             expect(sess.isSlotClosed()).toBe(true);
             expect(sess.isSlotOpen()).toBe(false);
         });
@@ -771,7 +740,6 @@ describe("MatrixRTCSession", () => {
             sess = MatrixRTCSession.sessionForSlot(client, mockRoom, callSession);
             mockRoomState(mockRoom, [], slotEvent);
 
-            expect(sess.getRtcSlot()).toEqual(closedSlotContentWithApplication);
             expect(sess.isSlotClosed()).toBe(true);
             expect(sess.isSlotOpen()).toBe(false);
         });

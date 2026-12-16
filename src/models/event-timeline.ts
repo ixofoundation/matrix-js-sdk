@@ -19,6 +19,8 @@ import { type EventTimelineSet } from "./event-timeline-set.ts";
 import { type MatrixEvent } from "./event.ts";
 import { type Filter } from "../filter.ts";
 import { EventType } from "../@types/event.ts";
+import { Direction } from "./event-timeline-constants.ts";
+export { Direction } from "./event-timeline-constants.ts";
 
 export interface IInitialiseStateOptions extends Pick<IMarkerFoundOptions, "timelineWasEmpty"> {
     // This is a separate interface without any extra stuff currently added on
@@ -40,11 +42,6 @@ export interface IAddEventOptions extends Pick<IMarkerFoundOptions, "timelineWas
      * In sync v2 with org.matrix.msc4222.use_state_after and simplified sliding sync,
      * all state arrives explicitly and timeline events should not be added. */
     addToState: boolean;
-}
-
-export enum Direction {
-    Backward = "b",
-    Forward = "f",
 }
 
 export class EventTimeline {
@@ -206,19 +203,6 @@ export class EventTimeline {
      */
     public getTimelineSet(): EventTimelineSet {
         return this.eventTimelineSet;
-    }
-
-    /**
-     * Get the base index.
-     *
-     * <p>This is an index which is incremented when events are prepended to the
-     * timeline. An individual event therefore stays at the same index in the array
-     * relative to the base index (although note that a given event's index may
-     * well be less than the base index, thus giving that event a negative relative
-     * index).
-     */
-    public getBaseIndex(): number {
-        return this.baseIndex;
     }
 
     /**

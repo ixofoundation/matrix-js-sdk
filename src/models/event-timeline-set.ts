@@ -17,7 +17,8 @@ limitations under the License.
 import { EventTimeline, type IAddEventOptions } from "./event-timeline.ts";
 import { type MatrixEvent } from "./event.ts";
 import { logger } from "../logger.ts";
-import { type Room, RoomEvent } from "./room.ts";
+import { type Room } from "./room.ts";
+import { RoomEvent } from "./room-constants.ts";
 import { type Filter } from "../filter.ts";
 import { type RoomState } from "./room-state.ts";
 import { TypedEventEmitter } from "./typed-event-emitter.ts";
@@ -27,15 +28,10 @@ import { type Thread, type ThreadFilterType } from "./thread.ts";
 
 const DEBUG = true;
 
+// A plain initialiser (not an `if` statement at module scope) so bundlers can drop it with the module.
+// Using bind means that we get to keep useful line numbers in the console.
 /* istanbul ignore next */
-let debuglog: (...args: any[]) => void;
-if (DEBUG) {
-    // using bind means that we get to keep useful line numbers in the console
-    debuglog = logger.log.bind(logger);
-} else {
-    /* istanbul ignore next */
-    debuglog = function (): void {};
-}
+const debuglog: (...args: any[]) => void = DEBUG ? /*#__PURE__*/ logger.log.bind(logger) : function (): void {};
 
 interface IOpts {
     // Set to true to enable improved timeline support.
@@ -242,24 +238,6 @@ export class EventTimelineSet extends TypedEventEmitter<EmittedEvents, EventTime
      */
     public getLiveTimeline(): EventTimeline {
         return this.liveTimeline;
-    }
-
-    /**
-     * Set the live timeline for this room.
-     *
-     * @returns live timeline
-     */
-    public setLiveTimeline(timeline: EventTimeline): void {
-        this.liveTimeline = timeline;
-    }
-
-    /**
-     * Return the timeline (if any) this event is in.
-     * @param eventId - the eventId being sought
-     * @returns timeline
-     */
-    public eventIdToTimeline(eventId: string): EventTimeline | undefined {
-        return this._eventIdToTimeline.get(eventId);
     }
 
     /**

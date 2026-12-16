@@ -24,7 +24,6 @@ import { type User } from "../models/user.ts";
 import { type IEvent, type MatrixEvent } from "../models/event.ts";
 import { type Filter } from "../filter.ts";
 import { type ISavedSync, type IStore, type UserCreator } from "./index.ts";
-import { type RoomSummary } from "../models/room-summary.ts";
 import { type ISyncResponse } from "../sync-accumulator.ts";
 import { type IStateEventWithRoomId } from "../@types/search.ts";
 import { type IndexedToDeviceBatch, type ToDeviceBatch } from "../models/ToDeviceMessage.ts";
@@ -81,14 +80,6 @@ export class StubStore implements IStore {
      */
     public removeRoom(roomId: string): void {
         return;
-    }
-
-    /**
-     * No-op.
-     * @returns An empty array.
-     */
-    public getRoomSummaries(): RoomSummary[] {
-        return [];
     }
 
     /**
@@ -287,9 +278,6 @@ export class StubStore implements IStore {
     }
 
     public async destroy(): Promise<void> {
-        // Nothing to do
-    }
-    public async removeEventsFromRoom(roomId: string, eventIds: string[]): Promise<void> {
         // Nothing to do
     }
 }

@@ -15,20 +15,17 @@ limitations under the License.
 */
 
 import { type Logger } from "../logger.ts";
-import { type MatrixClient, ClientEvent } from "../client.ts";
+import { type MatrixClient } from "../client.ts";
+import { ClientEvent } from "../client-constants.ts";
 import { TypedEventEmitter } from "../models/typed-event-emitter.ts";
 import { type Room } from "../models/room.ts";
-import { MatrixRTCSession, MatrixRTCSessionEvent, type MatrixRTCSessionEventHandlerMap } from "./MatrixRTCSession.ts";
-import { type RtcSlotEventContent, type SlotDescription } from "./types.ts";
+import { MatrixRTCSession, type MatrixRTCSessionEventHandlerMap } from "./MatrixRTCSession.ts";
+import { MatrixRTCSessionEvent } from "./session-constants.ts";
+import { type SlotDescription } from "./types.ts";
 import { computeSlotId } from "./utils.ts";
 import { type CallMembership } from "./CallMembership.ts";
-
-export enum MatrixRTCSessionManagerEvents {
-    // A member has joined the MatrixRTC session, creating an active session in a room where there wasn't previously
-    SessionStarted = "session_started",
-    // All participants have left a given MatrixRTC session.
-    SessionEnded = "session_ended",
-}
+import { MatrixRTCSessionManagerEvents } from "./session-constants.ts";
+export { MatrixRTCSessionManagerEvents } from "./session-constants.ts";
 
 type EventHandlerMap = {
     [MatrixRTCSessionManagerEvents.SessionStarted]: (roomId: string, session: MatrixRTCSession) => void;
@@ -86,23 +83,6 @@ export class MatrixRTCSessionManager extends TypedEventEmitter<MatrixRTCSessionM
 
         this.client.off(ClientEvent.Room, this.onRoom);
         this.client.off(ClientEvent.DeleteRoom, this.onDeleteRoom);
-    }
-
-    /**
-     * Gets the main MatrixRTC session for a room, or undefined if there is
-     * no current session
-     */
-    public getActiveRoomSession(room: Room): MatrixRTCSession | undefined {
-        return this.roomSessions.get(room.roomId)!;
-    }
-
-    /**
-     * Reads the current slot state event's content for the given room's session.
-     *
-     * @returns The slot event's content, or `undefined` if no slot event exists for the session.
-     */
-    public getRtcSlot(room: Room): RtcSlotEventContent | undefined {
-        return this.getRoomSession(room).getRtcSlot();
     }
 
     /**

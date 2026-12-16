@@ -20,7 +20,7 @@ limitations under the License.
 
 import { checkObjectHasKeys, deepCopy, encodeParams } from "../utils.ts";
 import { type TypedEventEmitter } from "../models/typed-event-emitter.ts";
-import { Method } from "./method.ts";
+import { type Method } from "./method.ts";
 import { ConnectionError, MatrixError, TokenRefreshError } from "./errors.ts";
 import {
     type BaseRequestOpts,
@@ -62,46 +62,6 @@ export class FetchHttpApi<O extends IHttpOpts> {
             return this.opts.fetchFn(resource, options);
         }
         return globalThis.fetch(resource, options);
-    }
-
-    /**
-     * Sets the base URL for the identity server
-     * @param url - The new base url
-     */
-    public setIdBaseUrl(url?: string): void {
-        this.opts.idBaseUrl = url;
-    }
-
-    public idServerRequest<T extends object = Record<string, unknown>>(
-        method: Method,
-        path: string,
-        params: Record<string, string | string[]> | undefined,
-        prefix: string,
-        accessToken?: string,
-    ): Promise<T> {
-        if (!this.opts.idBaseUrl) {
-            throw new Error("No identity server base URL set");
-        }
-
-        let queryParams: QueryDict | undefined = undefined;
-        let body: Record<string, string | string[]> | undefined = undefined;
-        if (method === Method.Get) {
-            queryParams = params;
-        } else {
-            body = params;
-        }
-
-        const fullUri = this.getUrl(path, queryParams, prefix, this.opts.idBaseUrl);
-
-        const opts: IRequestOpts = {
-            json: true,
-            headers: {},
-        };
-        if (accessToken) {
-            opts.headers!.Authorization = `Bearer ${accessToken}`;
-        }
-
-        return this.requestOtherUrl(method, fullUri, body, opts);
     }
 
     /**

@@ -20,20 +20,16 @@ import {
     type EventTimelineSetHandlerMap,
     type IAddLiveEventOptions,
 } from "./event-timeline-set.ts";
-import { Direction, EventTimeline } from "./event-timeline.ts";
+import { EventTimeline } from "./event-timeline.ts";
+import { Direction } from "./event-timeline-constants.ts";
 import { getHttpUriForMxc } from "../content-repo.ts";
 import * as utils from "../utils.ts";
 import { normalize, noUnsafeEventProps, removeElement } from "../utils.ts";
-import {
-    type IEvent,
-    type IThreadBundledRelationship,
-    MatrixEvent,
-    MatrixEventEvent,
-    type MatrixEventHandlerMap,
-} from "./event.ts";
+import { type IEvent, type IThreadBundledRelationship, MatrixEvent, type MatrixEventHandlerMap } from "./event.ts";
+import { type MatrixEventEvent } from "./event-constants.ts";
 import { EventStatus } from "./event-status.ts";
 import { RoomMember } from "./room-member.ts";
-import { type Hero, type IRoomSummary, type MSC4186Hero, RoomSummary } from "./room-summary.ts";
+import { type Hero, type IRoomSummary, RoomSummary } from "./room-summary.ts";
 import { logger } from "../logger.ts";
 import { TypedReEmitter } from "../ReEmitter.ts";
 import {
@@ -45,20 +41,19 @@ import {
     UNSIGNED_THREAD_ID_FIELD,
     UNSTABLE_ELEMENT_FUNCTIONAL_USERS,
 } from "../@types/event.ts";
-import { type MatrixClient, PendingEventOrdering } from "../client.ts";
-import { type GuestAccess, type HistoryVisibility, type JoinRule, type ResizeMethod } from "../@types/partials.ts";
+import { type MatrixClient } from "../client.ts";
+import { PendingEventOrdering } from "../client-constants.ts";
+import { type HistoryVisibility, type JoinRule, type ResizeMethod } from "../@types/partials.ts";
 import { Filter, type IFilterDefinition } from "../filter.ts";
-import { type RoomState, RoomStateEvent, type RoomStateEventHandlerMap } from "./room-state.ts";
-import { BeaconEvent, type BeaconEventHandlerMap } from "./beacon.ts";
+import { type RoomState, type RoomStateEventHandlerMap } from "./room-state.ts";
+import { RoomStateEvent } from "./room-state-constants.ts";
+import { Thread, type ThreadEventHandlerMap as ThreadHandlerMap, ThreadFilterType } from "./thread.ts";
 import {
     FILTER_RELATED_BY_REL_TYPES,
     FILTER_RELATED_BY_SENDERS,
-    Thread,
     THREAD_RELATION_TYPE,
     ThreadEvent,
-    type ThreadEventHandlerMap as ThreadHandlerMap,
-    ThreadFilterType,
-} from "./thread.ts";
+} from "./thread-constants.ts";
 import {
     type CachedReceiptStructure,
     MAIN_ROOM_TIMELINE,
@@ -69,13 +64,12 @@ import {
 import { type IStateEventWithRoomId } from "../@types/search.ts";
 import { RelationsContainer } from "./relations-container.ts";
 import { ReadReceipt, synthesizeReceipt } from "./read-receipt.ts";
-import { isPollEvent, Poll, PollEvent } from "./poll.ts";
 import { RoomReceipts } from "./room-receipts.ts";
 import { compareEventOrdering } from "./compare-event-ordering.ts";
 import { KnownMembership, type Membership } from "../@types/membership.ts";
-import { type Capabilities, type IRoomVersionsCapability, RoomVersionStability } from "../serverCapabilities.ts";
 import { RoomStickyEventsStore, RoomStickyEventsEvent, type RoomStickyEventsMap } from "./room-sticky-events.ts";
-import { M_POLL_START } from "../@types/polls.ts";
+import { NotificationCountType, RoomEvent } from "./room-constants.ts";
+export { NotificationCountType, RoomEvent } from "./room-constants.ts";
 
 // These constants are used as sane defaults when the homeserver doesn't support
 // the m.room_versions capability. In practice, KNOWN_SAFE_ROOM_VERSION should be
@@ -84,7 +78,6 @@ import { M_POLL_START } from "../@types/polls.ts";
 // to upgrade (ie: "stable"). Eventually, we should remove these when all homeservers
 // return an m.room_versions capability.
 export const KNOWN_SAFE_ROOM_VERSION = "10";
-const SAFE_ROOM_VERSIONS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
 
 interface IOpts {
     /**
@@ -126,11 +119,6 @@ const MAX_NUMBER_OF_VISIBILITY_EVENTS_TO_SCAN_THROUGH = 30;
 
 export type NotificationCount = Partial<Record<NotificationCountType, number>>;
 
-export enum NotificationCountType {
-    Highlight = "highlight",
-    Total = "total",
-}
-
 export interface ICreateFilterOpts {
     // Populate the filtered timeline with already loaded events in the room
     // timeline. Useful to disable for some filters that can't be achieved by the
@@ -138,25 +126,6 @@ export interface ICreateFilterOpts {
     prepopulateTimeline?: boolean;
     useSyncEvents?: boolean;
     pendingEvents?: boolean;
-}
-
-export enum RoomEvent {
-    MyMembership = "Room.myMembership",
-    Tags = "Room.tags",
-    AccountData = "Room.accountData",
-    Receipt = "Room.receipt",
-    Name = "Room.name",
-    Redaction = "Room.redaction",
-    RedactionCancelled = "Room.redactionCancelled",
-    LocalEchoUpdated = "Room.localEchoUpdated",
-    Timeline = "Room.timeline",
-    TimelineReset = "Room.timelineReset",
-    TimelineRefresh = "Room.TimelineRefresh",
-    OldStateUpdated = "Room.OldStateUpdated",
-    CurrentStateUpdated = "Room.CurrentStateUpdated",
-    HistoryImportedWithinTimeline = "Room.historyImportedWithinTimeline",
-    UnreadNotifications = "Room.UnreadNotifications",
-    Summary = "Room.Summary",
 }
 
 export type RoomEmittedEvents =
@@ -171,12 +140,7 @@ export type RoomEmittedEvents =
     | ThreadEvent.Update
     | ThreadEvent.NewReply
     | ThreadEvent.Delete
-    | MatrixEventEvent.BeforeRedaction
-    | BeaconEvent.New
-    | BeaconEvent.Update
-    | BeaconEvent.Destroy
-    | BeaconEvent.LivenessChange
-    | PollEvent.New;
+    | MatrixEventEvent.BeforeRedaction;
 
 export type RoomEventHandlerMap = {
     /**
@@ -312,11 +276,6 @@ export type RoomEventHandlerMap = {
      */
     [RoomEvent.Summary]: (summary: IRoomSummary) => void;
     [ThreadEvent.New]: (thread: Thread, toStartOfTimeline: boolean) => void;
-    /**
-     * Fires when a new poll instance is added to the room state
-     * @param poll - the new poll
-     */
-    [PollEvent.New]: (poll: Poll) => void;
 } & Pick<ThreadHandlerMap, ThreadEvent.Update | ThreadEvent.NewReply | ThreadEvent.Delete> &
     EventTimelineSetHandlerMap &
     Pick<MatrixEventHandlerMap, MatrixEventEvent.BeforeRedaction> &
@@ -328,9 +287,7 @@ export type RoomEventHandlerMap = {
         | RoomStateEvent.NewMember
         | RoomStateEvent.Update
         | RoomStateEvent.Marker
-        | BeaconEvent.New
-    > &
-    Pick<BeaconEventHandlerMap, BeaconEvent.Update | BeaconEvent.Destroy | BeaconEvent.LivenessChange>;
+    >;
 
 export class Room extends ReadReceipt<RoomEmittedEvents, RoomEventHandlerMap> {
     public readonly reEmitter: TypedReEmitter<RoomEmittedEvents, RoomEventHandlerMap>;
@@ -347,7 +304,6 @@ export class Room extends ReadReceipt<RoomEmittedEvents, RoomEventHandlerMap> {
      */
     private unthreadedReceipts = new Map<string, Receipt>();
     private readonly timelineSets: EventTimelineSet[];
-    public readonly polls: Map<string, Poll> = new Map<string, Poll>();
 
     /**
      * Empty array if the timeline sets have not been initialised. After initialisation:
@@ -358,7 +314,6 @@ export class Room extends ReadReceipt<RoomEmittedEvents, RoomEventHandlerMap> {
 
     // any filtered timeline sets we're maintaining for this room
     private readonly filteredTimelineSets: Record<string, EventTimelineSet> = {}; // filter_id: timelineSet
-    private timelineNeedsRefresh = false;
     private readonly pendingEventList?: MatrixEvent[];
     // read by megolm via getter; boolean value - null indicates "use global value"
     private blacklistUnverifiedDevices?: boolean;
@@ -592,24 +547,6 @@ export class Room extends ReadReceipt<RoomEmittedEvents, RoomEventHandlerMap> {
     }
 
     /**
-     * Bulk decrypt events in a room
-     *
-     * @returns Signals when all events have been decrypted
-     */
-    public async decryptAllEvents(): Promise<void> {
-        if (!this.client.getCrypto()) return;
-
-        const decryptionPromises = this.getUnfilteredTimelineSet()
-            .getLiveTimeline()
-            .getEvents()
-            .slice(0) // copy before reversing
-            .reverse()
-            .map((event) => this.client.decryptEventIfNeeded(event));
-
-        await Promise.allSettled(decryptionPromises);
-    }
-
-    /**
      * Gets the creator of the room
      * @returns The creator of the room, or null if it could not be determined
      */
@@ -624,110 +561,6 @@ export class Room extends ReadReceipt<RoomEmittedEvents, RoomEventHandlerMap> {
      */
     public getVersion(): string {
         return this.currentState.getRoomVersion();
-    }
-
-    /**
-     * Determines the recommended room version for the room. This returns an
-     * object with 3 properties: `version` as the new version the
-     * room should be upgraded to (may be the same as the current version);
-     * `needsUpgrade` to indicate if the room actually can be
-     * upgraded (ie: does the current version not match?); and `urgent`
-     * to indicate if the new version patches a vulnerability in a previous
-     * version.
-     * @returns
-     * Resolves to the version the room should be upgraded to.
-     */
-    public async getRecommendedVersion(): Promise<IRecommendedVersion> {
-        let capabilities: Capabilities = {};
-        try {
-            capabilities = await this.client.getCapabilities();
-        } catch {
-            // Ignore errors - we'll just use the default safe room version
-        }
-        let versionCap = capabilities["m.room_versions"];
-        if (!versionCap) {
-            versionCap = {
-                default: KNOWN_SAFE_ROOM_VERSION,
-                available: {},
-            };
-            for (const safeVer of SAFE_ROOM_VERSIONS) {
-                versionCap.available[safeVer] = RoomVersionStability.Stable;
-            }
-        }
-
-        let result = this.checkVersionAgainstCapability(versionCap);
-        if (result.urgent && result.needsUpgrade) {
-            // Something doesn't feel right: we shouldn't need to update
-            // because the version we're on should be in the protocol's
-            // namespace. This usually means that the server was updated
-            // before the client was, making us think the newest possible
-            // room version is not stable. As a solution, we'll refresh
-            // the capability we're using to determine this.
-            logger.warn(
-                "Refreshing room version capability because the server looks " +
-                    "to be supporting a newer room version we don't know about.",
-            );
-
-            try {
-                capabilities = await this.client.fetchCapabilities();
-            } catch (e) {
-                logger.warn("Failed to refresh room version capabilities", e);
-            }
-            versionCap = capabilities["m.room_versions"];
-            if (!versionCap) {
-                logger.warn("No room version capability - assuming upgrade required.");
-                return result;
-            } else {
-                result = this.checkVersionAgainstCapability(versionCap);
-            }
-        }
-
-        return result;
-    }
-
-    private checkVersionAgainstCapability(versionCap: IRoomVersionsCapability): IRecommendedVersion {
-        const currentVersion = this.getVersion();
-        logger.log(`[${this.roomId}] Current version: ${currentVersion}`);
-        logger.log(`[${this.roomId}] Version capability: `, versionCap);
-
-        const result: IRecommendedVersion = {
-            version: currentVersion,
-            needsUpgrade: false,
-            urgent: false,
-        };
-
-        // If the room is on the default version then nothing needs to change
-        if (currentVersion === versionCap.default) return result;
-
-        const stableVersions = Object.keys(versionCap.available).filter((v) => versionCap.available[v] === "stable");
-
-        // Check if the room is on an unstable version. We determine urgency based
-        // off the version being in the Matrix spec namespace or not (if the version
-        // is in the current namespace and unstable, the room is probably vulnerable).
-        if (!stableVersions.includes(currentVersion)) {
-            result.version = versionCap.default;
-            result.needsUpgrade = true;
-            result.urgent = !!this.getVersion().match(/^[0-9]+[0-9.]*$/g);
-            if (result.urgent) {
-                logger.warn(`URGENT upgrade required on ${this.roomId}`);
-            } else {
-                logger.warn(`Non-urgent upgrade required on ${this.roomId}`);
-            }
-            return result;
-        }
-
-        // The room is on a stable, but non-default, version by this point.
-        // No upgrade needed.
-        return result;
-    }
-
-    /**
-     * Determines whether the given user is permitted to perform a room upgrade
-     * @param userId - The ID of the user to test against
-     * @returns True if the given user is permitted to upgrade the room
-     */
-    public userMayUpgradeRoom(userId: string): boolean {
-        return this.currentState.maySendStateEvent(EventType.RoomTombstone, userId);
     }
 
     /**
@@ -1178,109 +1011,6 @@ export class Room extends ReadReceipt<RoomEmittedEvents, RoomEventHandlerMap> {
     }
 
     /**
-     * Empty out the current live timeline and re-request it. This is used when
-     * historical messages are imported into the room via MSC2716 `/batch_send`
-     * because the client may already have that section of the timeline loaded.
-     * We need to force the client to throw away their current timeline so that
-     * when they back paginate over the area again with the historical messages
-     * in between, it grabs the newly imported messages. We can listen for
-     * `UNSTABLE_MSC2716_MARKER`, in order to tell when historical messages are ready
-     * to be discovered in the room and the timeline needs a refresh. The SDK
-     * emits a `RoomEvent.HistoryImportedWithinTimeline` event when we detect a
-     * valid marker and can check the needs refresh status via
-     * `room.getTimelineNeedsRefresh()`.
-     */
-    public async refreshLiveTimeline(): Promise<void> {
-        const liveTimelineBefore = this.getLiveTimeline();
-        const forwardPaginationToken = liveTimelineBefore.getPaginationToken(EventTimeline.FORWARDS);
-        const backwardPaginationToken = liveTimelineBefore.getPaginationToken(EventTimeline.BACKWARDS);
-        const eventsBefore = liveTimelineBefore.getEvents();
-        const mostRecentEventInTimeline = eventsBefore[eventsBefore.length - 1];
-        logger.log(
-            `[refreshLiveTimeline for ${this.roomId}] at ` +
-                `mostRecentEventInTimeline=${mostRecentEventInTimeline && mostRecentEventInTimeline.getId()} ` +
-                `liveTimelineBefore=${liveTimelineBefore.toString()} ` +
-                `forwardPaginationToken=${forwardPaginationToken} ` +
-                `backwardPaginationToken=${backwardPaginationToken}`,
-        );
-
-        // Get the main TimelineSet
-        const timelineSet = this.getUnfilteredTimelineSet();
-
-        let newTimeline: EventTimeline | null = null;
-        // If there isn't any event in the timeline, let's go fetch the latest
-        // event and construct a timeline from it.
-        //
-        // This should only really happen if the user ran into an error
-        // with refreshing the timeline before which left them in a blank
-        // timeline from `resetLiveTimeline`.
-        if (!mostRecentEventInTimeline) {
-            newTimeline = await this.client.getLatestTimeline(timelineSet);
-        } else {
-            // Empty out all of `this.timelineSets`. But we also need to keep the
-            // same `timelineSet` references around so the React code updates
-            // properly and doesn't ignore the room events we emit because it checks
-            // that the `timelineSet` references are the same. We need the
-            // `timelineSet` empty so that the `client.getEventTimeline(...)` call
-            // later, will call `/context` and create a new timeline instead of
-            // returning the same one.
-            this.resetLiveTimeline(null, null);
-
-            // Make the UI timeline show the new blank live timeline we just
-            // reset so that if the network fails below it's showing the
-            // accurate state of what we're working with instead of the
-            // disconnected one in the TimelineWindow which is just hanging
-            // around by reference.
-            this.emit(RoomEvent.TimelineRefresh, this, timelineSet);
-
-            // Use `client.getEventTimeline(...)` to construct a new timeline from a
-            // `/context` response state and events for the most recent event before
-            // we reset everything. The `timelineSet` we pass in needs to be empty
-            // in order for this function to call `/context` and generate a new
-            // timeline.
-            newTimeline = await this.client.getEventTimeline(timelineSet, mostRecentEventInTimeline.getId()!);
-        }
-
-        // If a racing `/sync` beat us to creating a new timeline, use that
-        // instead because it's the latest in the room and any new messages in
-        // the scrollback will include the history.
-        const liveTimeline = timelineSet.getLiveTimeline();
-        if (
-            !liveTimeline ||
-            (liveTimeline.getPaginationToken(Direction.Forward) === null &&
-                liveTimeline.getPaginationToken(Direction.Backward) === null &&
-                liveTimeline.getEvents().length === 0)
-        ) {
-            logger.log(`[refreshLiveTimeline for ${this.roomId}] using our new live timeline`);
-            // Set the pagination token back to the live sync token (`null`) instead
-            // of using the `/context` historical token (ex. `t12-13_0_0_0_0_0_0_0_0`)
-            // so that it matches the next response from `/sync` and we can properly
-            // continue the timeline.
-            newTimeline!.setPaginationToken(forwardPaginationToken, EventTimeline.FORWARDS);
-
-            // Set our new fresh timeline as the live timeline to continue syncing
-            // forwards and back paginating from.
-            timelineSet.setLiveTimeline(newTimeline!);
-            // Fixup `this.oldstate` so that `scrollback` has the pagination tokens
-            // available
-            this.fixUpLegacyTimelineFields();
-        } else {
-            logger.log(
-                `[refreshLiveTimeline for ${this.roomId}] \`/sync\` or some other request beat us to creating a new ` +
-                    `live timeline after we reset it. We'll use that instead since any events in the scrollback from ` +
-                    `this timeline will include the history.`,
-            );
-        }
-
-        // The timeline has now been refreshed ✅
-        this.setTimelineNeedsRefresh(false);
-
-        // Emit an event which clients can react to and re-load the timeline
-        // from the SDK
-        this.emit(RoomEvent.TimelineRefresh, this, timelineSet);
-    }
-
-    /**
      * Reset the live timeline of all timelineSets, and start new ones.
      *
      * <p>This is used when /sync returns a 'limited' timeline.
@@ -1336,10 +1066,6 @@ export class Room extends ReadReceipt<RoomEmittedEvents, RoomEventHandlerMap> {
                 RoomStateEvent.NewMember,
                 RoomStateEvent.Update,
                 RoomStateEvent.Marker,
-                BeaconEvent.New,
-                BeaconEvent.Update,
-                BeaconEvent.Destroy,
-                BeaconEvent.LivenessChange,
             ]);
             this.reEmitter.reEmit(this.currentState, [
                 RoomStateEvent.Events,
@@ -1347,10 +1073,6 @@ export class Room extends ReadReceipt<RoomEmittedEvents, RoomEventHandlerMap> {
                 RoomStateEvent.NewMember,
                 RoomStateEvent.Update,
                 RoomStateEvent.Marker,
-                BeaconEvent.New,
-                BeaconEvent.Update,
-                BeaconEvent.Destroy,
-                BeaconEvent.LivenessChange,
             ]);
         }
     }
@@ -1490,24 +1212,6 @@ export class Room extends ReadReceipt<RoomEmittedEvents, RoomEventHandlerMap> {
     }
 
     /**
-     * Whether the timeline needs to be refreshed in order to pull in new
-     * historical messages that were imported.
-     * @param value - The value to set
-     */
-    public setTimelineNeedsRefresh(value: boolean): void {
-        this.timelineNeedsRefresh = value;
-    }
-
-    /**
-     * Whether the timeline needs to be refreshed in order to pull in new
-     * historical messages that were imported.
-     * @returns .
-     */
-    public getTimelineNeedsRefresh(): boolean {
-        return this.timelineNeedsRefresh;
-    }
-
-    /**
      * Get an event which is stored in our unfiltered timeline set, or in a thread
      *
      * @param eventId - event ID to look for
@@ -1610,21 +1314,6 @@ export class Room extends ReadReceipt<RoomEmittedEvents, RoomEventHandlerMap> {
     }
 
     /**
-     * @returns the notification count type for all the threads in the room
-     */
-    public get threadsAggregateNotificationType(): NotificationCountType | null {
-        let type: NotificationCountType | null = null;
-        for (const threadNotification of this.threadNotifications.values()) {
-            if ((threadNotification.highlight ?? 0) > 0) {
-                return NotificationCountType.Highlight;
-            } else if ((threadNotification.total ?? 0) > 0 && !type) {
-                type = NotificationCountType.Total;
-            }
-        }
-        return type;
-    }
-
-    /**
      * Resets the total thread notifications for all threads in this room to zero,
      * excluding any threads whose IDs are given in `exceptThreadIds`.
      *
@@ -1651,15 +1340,6 @@ export class Room extends ReadReceipt<RoomEmittedEvents, RoomEventHandlerMap> {
         }
 
         this.emit(RoomEvent.UnreadNotifications);
-    }
-
-    /**
-     * Set the bump stamp for this room. This can be used for sorting rooms when the timeline
-     * entries are unknown. Used in MSC4186: Simplified Sliding Sync.
-     * @param bumpStamp The bump_stamp value from the server
-     */
-    public setBumpStamp(bumpStamp: number): void {
-        this.bumpStamp = bumpStamp;
     }
 
     /**
@@ -1708,53 +1388,6 @@ export class Room extends ReadReceipt<RoomEmittedEvents, RoomEventHandlerMap> {
         }
 
         this.emit(RoomEvent.Summary, summary);
-    }
-
-    /**
-     * Takes information from the MSC4186 room summary and updates the room with it.
-     *
-     * @param heroes - The room's hero members
-     * @param joinedCount - The number of joined members
-     * @param invitedCount - The number of invited members
-     */
-    public setMSC4186SummaryData(
-        heroes: MSC4186Hero[] | undefined,
-        joinedCount: number | undefined,
-        invitedCount: number | undefined,
-    ): void {
-        if (heroes) {
-            this.heroes = heroes
-                .filter((h) => h.user_id !== this.myUserId)
-                .map((h) => ({
-                    userId: h.user_id,
-                    displayName: h.displayname,
-                    avatarUrl: h.avatar_url,
-                    fromMSC4186: true,
-                }));
-        }
-        if (joinedCount !== undefined && Number.isInteger(joinedCount)) {
-            this.currentState.setJoinedMemberCount(joinedCount);
-        }
-        if (invitedCount !== undefined && Number.isInteger(invitedCount)) {
-            this.currentState.setInvitedMemberCount(invitedCount);
-        }
-
-        // Construct a summary object to emit as the event wants the info in a single object
-        // more like old-style (/v3/sync) summaries.
-        this.emit(RoomEvent.Summary, {
-            "m.heroes": this.heroes ? this.heroes.map((h) => h.userId) : [],
-            "m.joined_member_count": joinedCount,
-            "m.invited_member_count": invitedCount,
-        });
-    }
-
-    /**
-     * Whether to send encrypted messages to devices within this room.
-     * @param value - true to blacklist unverified devices, null
-     * to use the global value for this room.
-     */
-    public setBlacklistUnverifiedDevices(value: boolean): void {
-        this.blacklistUnverifiedDevices = value;
     }
 
     /**
@@ -1975,17 +1608,6 @@ export class Room extends ReadReceipt<RoomEmittedEvents, RoomEventHandlerMap> {
     public shouldEncryptForInvitedMembers(): boolean {
         const ev = this.currentState.getStateEvents(EventType.RoomHistoryVisibility, "");
         return ev?.getContent()?.history_visibility !== "joined";
-    }
-
-    /**
-     * Get the default room name (i.e. what a given user would see if the
-     * room had no m.room.name)
-     * @param userId - The userId from whose perspective we want
-     * to calculate the default name
-     * @returns The default room name
-     */
-    public getDefaultRoomName(userId: string): string {
-        return this.calculateRoomName(userId, true);
     }
 
     /**
@@ -2227,76 +1849,6 @@ export class Room extends ReadReceipt<RoomEmittedEvents, RoomEventHandlerMap> {
     }
 
     /**
-     * Process a list of poll events.
-     *
-     * @param events - List of events
-     */
-    public async processPollEvents(events: MatrixEvent[]): Promise<void> {
-        for (const event of events) {
-            try {
-                // Continue if the event is a clear text, non-poll event.
-                if (!event.isEncrypted() && !isPollEvent(event)) continue;
-
-                /**
-                 * Try to decrypt the event. Promise resolution does not guarantee a successful decryption.
-                 * Retry is handled in {@link processPollEvent}.
-                 */
-                await this.client.decryptEventIfNeeded(event);
-                this.processPollEvent(event);
-            } catch (err) {
-                logger.warn("Error processing poll event", event.getId(), err);
-            }
-        }
-    }
-
-    /**
-     * Processes poll events:
-     * If the event has a decryption failure, it will listen for decryption and tries again.
-     * If it is a poll start event (`m.poll.start`) for a poll not yet known to the room,
-     * it creates and stores a Poll model and emits a PollEvent.New event.
-     * If the event is related to a poll, it will add it to the poll.
-     * Noop for other cases.
-     *
-     * @param event - Event that could be a poll event
-     */
-    private async processPollEvent(event: MatrixEvent): Promise<void> {
-        if (event.isDecryptionFailure()) {
-            event.once(MatrixEventEvent.Decrypted, (maybeDecryptedEvent: MatrixEvent) => {
-                this.processPollEvent(maybeDecryptedEvent);
-            });
-            return;
-        }
-
-        if (M_POLL_START.matches(event.getType())) {
-            // Check that we don't already have the poll as events can arrive more than once
-            // in some situations. If we add the poll twice, it will break the existing poll model.
-            if (this.polls.has(event.getId()!)) return;
-
-            try {
-                const poll = new Poll(event, this.client, this);
-                this.polls.set(event.getId()!, poll);
-                this.emit(PollEvent.New, poll);
-
-                // remove the poll when redacted
-                event.once(MatrixEventEvent.BeforeRedaction, (redactedEvent: MatrixEvent) => {
-                    this.polls.delete(redactedEvent.getId()!);
-                });
-            } catch {
-                // Do nothing
-            }
-            // poll creation can fail for malformed poll start events
-            return;
-        }
-
-        const relationEventId = event.relationEventId;
-
-        if (relationEventId && this.polls.has(relationEventId)) {
-            const poll = this.polls.get(relationEventId);
-            poll?.onNewRelation(event);
-        }
-    }
-
-    /**
      * Fetch a single page of threadlist messages for the specific thread filter
      * @internal
      */
@@ -2354,20 +1906,6 @@ export class Room extends ReadReceipt<RoomEmittedEvents, RoomEventHandlerMap> {
             timelineSet.removeEvent(thread.id);
         }
     };
-
-    /**
-     * Forget the timelineSet for this room with the given filter
-     *
-     * @param filter - the filter whose timelineSet is to be forgotten
-     */
-    public removeFilteredTimelineSet(filter: Filter): void {
-        const timelineSet = this.filteredTimelineSets[filter.filterId!];
-        delete this.filteredTimelineSets[filter.filterId!];
-        const i = this.timelineSets.indexOf(timelineSet);
-        if (i > -1) {
-            this.timelineSets.splice(i, 1);
-        }
-    }
 
     /**
      * Determine which timeline(s) a given event should live in
@@ -2894,10 +2432,6 @@ export class Room extends ReadReceipt<RoomEmittedEvents, RoomEventHandlerMap> {
         this.relations.aggregateChildEvent(event);
     }
 
-    public getEventForTxnId(txnId: string): MatrixEvent | undefined {
-        return this.txnToEvent.get(txnId);
-    }
-
     /**
      * Deal with the echo of a message we sent.
      *
@@ -3324,16 +2858,6 @@ export class Room extends ReadReceipt<RoomEmittedEvents, RoomEventHandlerMap> {
     }
 
     /**
-     * Removes events from this room.
-     * @param eventIds - A list of eventIds to remove.
-     */
-    public removeEvents(eventIds: string[]): void {
-        for (const eventId of eventIds) {
-            this.removeEvent(eventId);
-        }
-    }
-
-    /**
      * Removes a single event from this room.
      *
      * @param eventId -  The id of the event to remove
@@ -3472,19 +2996,6 @@ export class Room extends ReadReceipt<RoomEmittedEvents, RoomEventHandlerMap> {
     }
 
     /**
-     * Get active sticky events without a sticky key that match the given `type` and `sender`.
-     * @param type The event `type`.
-     * @param sender The sender of the sticky event.
-     * @returns An array of matching sticky events.
-     */
-    public _unstable_getUnkeyedStickyEvent(
-        sender: string,
-        type: string,
-    ): ReturnType<RoomStickyEventsStore["getUnkeyedStickyEvent"]> {
-        return this.stickyEvents.getUnkeyedStickyEvent(sender, type);
-    }
-
-    /**
      * Add a series of sticky events, emitting `RoomEvent.StickyEvents` if any
      * changes were made.
      * @param events A set of new sticky events.
@@ -3544,14 +3055,6 @@ export class Room extends ReadReceipt<RoomEmittedEvents, RoomEventHandlerMap> {
      */
     public getHistoryVisibility(): HistoryVisibility {
         return this.currentState.getHistoryVisibility();
-    }
-
-    /**
-     * Returns the history visibility based on the m.room.history_visibility state event, defaulting to `shared`.
-     * @returns the history_visibility applied to this room
-     */
-    public getGuestAccess(): GuestAccess {
-        return this.currentState.getGuestAccess();
     }
 
     /**
@@ -3721,8 +3224,9 @@ export class Room extends ReadReceipt<RoomEmittedEvents, RoomEventHandlerMap> {
                 return true;
             });
             // make sure members have stable order
-            const collator = new Intl.Collator();
-            otherMembers.sort((a, b) => collator.compare(a.userId, b.userId));
+            // ixo fork: `localeCompare` without arguments is specified (ECMA-402) as `new Intl.Collator().compare`,
+            // so the order is the same, but engines cache its collator instead of building an ICU collator per call.
+            otherMembers.sort((a, b) => a.userId.localeCompare(b.userId));
             // only 5 first members, immitate summaryHeroes
             otherMembers = otherMembers.slice(0, 5);
             otherNames = otherMembers.map((m) => m.name);

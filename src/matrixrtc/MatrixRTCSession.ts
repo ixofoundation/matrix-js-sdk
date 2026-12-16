@@ -21,21 +21,15 @@ import { type Room } from "../models/room.ts";
 import { EventType } from "../@types/event.ts";
 import { KnownMembership } from "../@types/membership.ts";
 import { CallMembership } from "./CallMembership.ts";
-import { RoomStateEvent } from "../models/room-state.ts";
+import { RoomStateEvent } from "../models/room-state-constants.ts";
 import { logDurationSync } from "../utils.ts";
-import type { RTCCallIntent, SlotDescription, RtcSlotEventContent } from "./types.ts";
+import type { SlotDescription } from "./types.ts";
 import { isLeftMembershipContent } from "./membershipData/index.ts";
 import { type IContent, type MatrixEvent } from "../models/event.ts";
 import { RoomStickyEventsEvent, type RoomStickyEventsMap } from "../models/room-sticky-events.ts";
-import { computeSlotId, getSlotEventContent, isSlotClosed, isSlotOpen } from "./utils.ts";
-
-/**
- * Events emitted by MatrixRTCSession
- */
-export enum MatrixRTCSessionEvent {
-    // A member joined, left, or updated a property of their membership.
-    MembershipsChanged = "memberships_changed",
-}
+import { computeSlotId, isSlotClosed, isSlotOpen } from "./utils.ts";
+import { MatrixRTCSessionEvent } from "./session-constants.ts";
+export { MatrixRTCSessionEvent } from "./session-constants.ts";
 
 export type MatrixRTCSessionEventHandlerMap = {
     [MatrixRTCSessionEvent.MembershipsChanged]: (
@@ -98,15 +92,6 @@ export class MatrixRTCSession extends TypedEventEmitter<MatrixRTCSessionEvent, M
      */
     public get slotId(): string {
         return computeSlotId(this.slotDescription);
-    }
-
-    /**
-     * Reads the current slot state event's content for this session.
-     *
-     * @returns The slot event's content, or `undefined` if no slot event exists for this session.
-     */
-    public getRtcSlot(): RtcSlotEventContent | undefined {
-        return getSlotEventContent(this.roomSubset, this.slotDescription);
     }
 
     /**
@@ -248,29 +233,6 @@ export class MatrixRTCSession extends TypedEventEmitter<MatrixRTCSessionEvent, M
         this.roomSubset.off(RoomStateEvent.Events, this.onRoomStateEvent);
         this.roomSubset.off(RoomStickyEventsEvent.Update, this.onStickyEventUpdate);
         return Promise.resolve();
-    }
-
-    /**
-     * Get the call intent for the current call, based on what members are advertising. If one or more
-     * members disagree on the current call intent, or nobody specifies one then `undefined` is returned.
-     *
-     * If all members that specify a call intent agree, that value is returned.
-     *
-     * This method uses the stable intent identifiers (`m.audio`, `m.video`).
-     *
-     * @returns A call intent, or `undefined` if no consensus or not given.
-     *
-     * @experimental Part of [MSC4196](https://github.com/matrix-org/matrix-spec-proposals/pull/4196).
-     */
-    public getConsensusIntent(): RTCCallIntent | undefined {
-        const firstIntent = this.memberships.find((m) => !!m.intent)?.intent;
-        if (!firstIntent) {
-            return undefined;
-        }
-        if (this.memberships.every((m) => !m.intent || m.intent === firstIntent)) {
-            return firstIntent;
-        }
-        return undefined;
     }
 
     /**

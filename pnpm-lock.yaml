@@ -170,30 +170,9 @@ importers:
 
   .:
     dependencies:
-      '@babel/runtime':
-        specifier: ^8.0.7
-        version: 8.1.0
       '@matrix-org/matrix-sdk-crypto-wasm':
         specifier: 18.9.2
         version: 18.9.2
-      another-json:
-        specifier: ^0.2.0
-        version: 0.2.0
-      bs58:
-        specifier: ^6.0.0
-        version: 6.0.0
-      content-type:
-        specifier: ^3.1.1
-        version: 3.1.1
-      events:
-        specifier: ^3.3.0
-        version: 3.3.0
-      loglevel:
-        specifier: ^1.9.2
-        version: 1.9.2
-      p-retry:
-        specifier: ^9.0.0
-        version: 9.0.0
     devDependencies:
       '@action-validator/cli':
         specifier: ^0.6.0
@@ -207,21 +186,6 @@ importers:
       '@babel/core':
         specifier: ^8.0.7
         version: 8.1.0
-      '@babel/plugin-proposal-decorators':
-        specifier: ^8.0.2
-        version: 8.0.2(@babel/core@8.1.0)
-      '@babel/plugin-transform-class-properties':
-        specifier: ^8.0.1
-        version: 8.0.1(@babel/core@8.1.0)
-      '@babel/plugin-transform-numeric-separator':
-        specifier: ^8.0.1
-        version: 8.0.1(@babel/core@8.1.0)
-      '@babel/plugin-transform-object-rest-spread':
-        specifier: ^8.0.1
-        version: 8.0.1(@babel/core@8.1.0)
-      '@babel/plugin-transform-runtime':
-        specifier: ^8.0.6
-        version: 8.0.6(@babel/core@8.1.0)
       '@babel/plugin-transform-typescript':
         specifier: ^8.0.6
         version: 8.0.6(@babel/core@8.1.0)
@@ -252,12 +216,24 @@ importers:
       '@vitest/ui':
         specifier: ^5.0.5
         version: 5.1.0(vitest@5.1.0)
+      another-json:
+        specifier: 0.2.0
+        version: 0.2.0
+      bs58:
+        specifier: 6.0.0
+        version: 6.0.0
       concurrently:
         specifier: ^10.0.6
         version: 10.0.7
+      content-type:
+        specifier: 3.1.1
+        version: 3.1.1
       debug:
         specifier: ^4.4.3
         version: 4.4.3(supports-color@10.2.2)
+      events:
+        specifier: 3.3.0
+        version: 3.3.0
       fake-indexeddb:
         specifier: ^6.2.5
         version: 6.2.8
@@ -510,18 +486,6 @@ packages:
 
   '@babel/plugin-bugfix-v8-static-class-fields-redefine-readonly@8.0.1':
     resolution: {integrity: sha512-P8+RN2n7ts2s1vnE+lXdHYf+dhnmcGSen/kWzBsVluT9Sey5AqmcRXYWlHqgQxaNlKTD5YMa1tf5z4d1v8W88w==}
-    engines: {node: ^22.18.0 || >=24.11.0}
-    peerDependencies:
-      '@babel/core': ^8.0.0
-
-  '@babel/plugin-proposal-decorators@8.0.2':
-    resolution: {integrity: sha512-+C6O6KKXU7BBq1GNaIkFJxrALUVGRcr+WeWm4OcuRl3h+l/CmNfcTLMrT2Lm3uvGBimBH/8pEBRrXJFLoO67Gg==}
-    engines: {node: ^22.18.0 || >=24.11.0}
-    peerDependencies:
-      '@babel/core': ^8.0.0
-
-  '@babel/plugin-syntax-decorators@8.0.1':
-    resolution: {integrity: sha512-NI+0S/6MvR6GlcQFwjDZ+WIc2qvG6TXN534lYs9llNldwW4b7Dh6KTtk030FA0xWdYGs4t1lWo+OEWN8wGB+Nw==}
     engines: {node: ^22.18.0 || >=24.11.0}
     peerDependencies:
       '@babel/core': ^8.0.0
@@ -784,12 +748,6 @@ packages:
     peerDependencies:
       '@babel/core': ^8.0.0
 
-  '@babel/plugin-transform-runtime@8.0.6':
-    resolution: {integrity: sha512-2djup+i7z4taCN9VCJsmPNC0GT5A0FhI+S0tZwK+FRDZdaEOQUYVmfKOg/hIKhMBXjOFxEsBHvGE0Thqj71edA==}
-    engines: {node: ^22.18.0 || >=24.11.0}
-    peerDependencies:
-      '@babel/core': ^8.0.0
-
   '@babel/plugin-transform-shorthand-properties@8.0.1':
     resolution: {integrity: sha512-JddANd9yPVH8dYgVoNkqAH5BftnsDxFpG51Zas7sc6F3poz5QWcejHNGO8a/57IX5ByjGSzEmYk9Z7ZMa5MWaw==}
     engines: {node: ^22.18.0 || >=24.11.0}
@@ -866,9 +824,6 @@ packages:
     engines: {node: ^22.18.0 || >=24.11.0}
     peerDependencies:
       '@babel/core': ^8.0.0
-
-  '@babel/runtime@8.1.0':
-    resolution: {integrity: sha512-MQye/pU7gzXerMzlhScFNH1u4Je6rR8cqJWSgAfD+rIwbbtwG8tVDegoI7sWfcXkfVRW09G7vk2vjxGIuKFfwg==}
 
   '@babel/template@8.0.0':
     resolution: {integrity: sha512-eAD0QW/AlbamBbw0FeGiwasbCVPq5ncW0HNVyLP3B9czqLyh4gvw+5JTSNt6le9+ziAU7mqDZsKTHf3jTb4chQ==}
@@ -2088,10 +2043,6 @@ packages:
   import-meta-resolve@4.2.0:
     resolution: {integrity: sha512-Iqv2fzaTQN28s/FwZAoFq0ZSs/7hMAHJVX+w8PZl3cY19Pxk6jFFalxQoIfW2826i/fDLXv8IiEZRIT0lDuWcg==}
 
-  is-network-error@1.3.2:
-    resolution: {integrity: sha512-PhBY86zaxNZUuWP6h13Vu5oFe0XY6/UlKzQnYFELzGVHygP3MxmvTfYSG7GN3aIab/iWudSMgjSnG9Dq+nHrgA==}
-    engines: {node: '>=16'}
-
   jest-diff@30.5.2:
     resolution: {integrity: sha512-rBtHnI6BWTiWj3lM7fOLVfChx7R9B0u9VV3PRHawKs79x6ZjW1QoSrKenaigNGWlvhtoi2BqvDbABDie+Os3xQ==}
     engines: {node: ^18.14.0 || ^20.0.0 || ^22.0.0 || >=24.0.0}
@@ -2226,10 +2177,6 @@ packages:
   lodash.debounce@4.0.8:
     resolution: {integrity: sha512-FT1yDzDYEoYWhnSGnpE/4Kj1fLZkDFyqRb7fNt6FdYOSxlUWAtp42Eh6Wb0rGIv/m9Bgo7x4GhQbm5Ys4SG5ow==}
 
-  loglevel@1.9.2:
-    resolution: {integrity: sha512-HgMmCqIJSAKqo68l0rS2AanEWfkxaZ5wNiEFb5ggm08lDs9Xl2KxBlX3PTcaD2chBM1gXAYf491/M2Rv8Jwayg==}
-    engines: {node: '>= 0.6.0'}
-
   lru-cache@11.5.3:
     resolution: {integrity: sha512-U4N8FgzmWxc8k1VH8Kr6lQg18U7Fjvby6wXHVRX/ZZ7IwWbRMgrRbP0Wrb5q5NVinryp4SQampHKdvtecItxUg==}
     engines: {node: 20 || >=22}
@@ -2328,10 +2275,6 @@ packages:
         optional: true
       vite-plus:
         optional: true
-
-  p-retry@9.0.0:
-    resolution: {integrity: sha512-HuEats8gYn/UUYa5uyveyQGv75mQmwdFtuMgnZlS12dj/7bdnJSO6keaTjgcZUhvkANTj5EO3lACUmV3xmgj0Q==}
-    engines: {node: '>=22'}
 
   package-manager-detector@1.9.0:
     resolution: {integrity: sha512-zAMfbta9nPA8AKkA4WdmNAT8R8s6Dk0/xwPsqNnRidMFcLo1YkLuPDTgs2f64XdzS8vbLNnoJ+uUIkgbz7oRHA==}
@@ -2932,18 +2875,6 @@ snapshots:
       '@babel/core': 8.1.0
       '@babel/helper-plugin-utils': 8.0.1(@babel/core@8.1.0)
 
-  '@babel/plugin-proposal-decorators@8.0.2(@babel/core@8.1.0)':
-    dependencies:
-      '@babel/core': 8.1.0
-      '@babel/helper-create-class-features-plugin': 8.0.6(@babel/core@8.1.0)
-      '@babel/helper-plugin-utils': 8.0.1(@babel/core@8.1.0)
-      '@babel/plugin-syntax-decorators': 8.0.1(@babel/core@8.1.0)
-
-  '@babel/plugin-syntax-decorators@8.0.1(@babel/core@8.1.0)':
-    dependencies:
-      '@babel/core': 8.1.0
-      '@babel/helper-plugin-utils': 8.0.1(@babel/core@8.1.0)
-
   '@babel/plugin-syntax-typescript@8.0.3(@babel/core@8.1.0)':
     dependencies:
       '@babel/core': 8.1.0
@@ -3190,12 +3121,6 @@ snapshots:
       '@babel/core': 8.1.0
       '@babel/helper-plugin-utils': 8.0.1(@babel/core@8.1.0)
 
-  '@babel/plugin-transform-runtime@8.0.6(@babel/core@8.1.0)':
-    dependencies:
-      '@babel/core': 8.1.0
-      '@babel/helper-module-imports': 8.0.0
-      '@babel/helper-plugin-utils': 8.0.1(@babel/core@8.1.0)
-
   '@babel/plugin-transform-shorthand-properties@8.0.1(@babel/core@8.1.0)':
     dependencies:
       '@babel/core': 8.1.0
@@ -3339,8 +3264,6 @@ snapshots:
       '@babel/helper-validator-option': 8.0.0
       '@babel/plugin-transform-modules-commonjs': 8.0.1(@babel/core@8.1.0)
       '@babel/plugin-transform-typescript': 8.0.6(@babel/core@8.1.0)
-
-  '@babel/runtime@8.1.0': {}
 
   '@babel/template@8.0.0':
     dependencies:
@@ -4185,8 +4108,6 @@ snapshots:
 
   import-meta-resolve@4.2.0: {}
 
-  is-network-error@1.3.2: {}
-
   jest-diff@30.5.2:
     dependencies:
       '@jest/diff-sequences': 30.5.0
@@ -4319,8 +4240,6 @@ snapshots:
       yaml: 2.9.1
 
   lodash.debounce@4.0.8: {}
-
-  loglevel@1.9.2: {}
 
   lru-cache@11.5.3: {}
 
@@ -4475,10 +4394,6 @@ snapshots:
       '@oxlint/binding-win32-ia32-msvc': 1.92.0
       '@oxlint/binding-win32-x64-msvc': 1.92.0
       oxlint-tsgolint: 7.0.2006
-
-  p-retry@9.0.0:
-    dependencies:
-      is-network-error: 1.3.2
 
   package-manager-detector@1.9.0: {}
 

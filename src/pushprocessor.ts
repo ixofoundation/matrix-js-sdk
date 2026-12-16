@@ -14,9 +14,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-import { RE2JS } from "re2js";
-
-import { deepCompare, escapeRegExp, globToRegexp, isNullOrUndefined } from "./utils.ts";
+import { deepCompare, escapeRegExp, isNullOrUndefined } from "./utils.ts";
+import { compileGlob, GlobMatch, type GlobMatcher } from "./utils/glob.ts";
 import { type Logger } from "./logger.ts";
 import { type MatrixClient } from "./client.ts";
 import { type MatrixEvent } from "./models/event.ts";
@@ -118,7 +117,7 @@ const DEFAULT_OVERRIDE_RULES: Record<string, IPushRule> = {
 };
 
 // A special rule id for `EXPECTED_DEFAULT_OVERRIDE_RULE_IDS` and friends which denotes where user-defined rules live in the order.
-const UserDefinedRules = Symbol("UserDefinedRules");
+const UserDefinedRules = /*#__PURE__*/ Symbol("UserDefinedRules");
 
 type OrderedRules = Array<string | typeof UserDefinedRules>;
 
@@ -321,48 +320,22 @@ export class PushProcessor {
     }
 
     /**
-     * Create a RegExp object for the given glob pattern with a single capture group around the pattern itself, caching the result.
-     * No cache invalidation is present currently,
-     * as this will be inherently bounded to the size of the user's own push rules.
-     *
-     * @deprecated Do not use this to evaluate untrusted push rule data: the resulting RegExp can
-     * backtrack catastrophically.
-     * @param pattern - the glob pattern to convert to a RegExp
-     * @param alignToWordBoundary - whether to align the pattern to word boundaries,
-     *     as specified for `content.body` matches, will use lookaround assertions to ensure the match only includes the pattern
-     * @param flags - the flags to pass to the RegExp constructor, defaults to case-insensitive
-     */
-    public static getPushRuleGlobRegex(pattern: string, alignToWordBoundary = false, flags = "i"): RegExp {
-        const [prefix, suffix] = alignToWordBoundary ? ["(?<=^|\\W)", "(?=\\W|$)"] : ["^", "$"];
-        const cacheKey = `${alignToWordBoundary}-${flags}-${pattern}`;
-
-        if (!PushProcessor.cachedGlobToRegex[cacheKey]) {
-            PushProcessor.cachedGlobToRegex[cacheKey] = new RegExp(
-                prefix + "(" + globToRegexp(pattern) + ")" + suffix,
-                flags,
-            );
-        }
-        return PushProcessor.cachedGlobToRegex[cacheKey];
-    }
-
-    /**
-     * Create a linear-time RE2 matcher for the given glob pattern, caching the result.
+     * Create a linear-time, case-insensitive matcher for the given glob pattern, caching the result.
      * Push rule patterns are homeserver-controlled, so they must not be compiled to a backtracking RegExp.
      * @param pattern - the glob pattern
      * @param alignToWordBoundary - whether to align the pattern to word boundaries, as specified for `content.body` matches
      */
-    private static getPushRuleGlobRe2(pattern: string, alignToWordBoundary: boolean): RE2JS {
-        // RE2 has no lookaround, but consuming the boundary characters is equivalent for a boolean test.
-        const [prefix, suffix] = alignToWordBoundary ? ["(?:^|\\W)", "(?:\\W|$)"] : ["^", "$"];
+    private static getPushRuleGlobMatcher(pattern: string, alignToWordBoundary: boolean): GlobMatcher {
         const cacheKey = `${alignToWordBoundary}-${pattern}`;
-
-        if (!PushProcessor.cachedGlobToRe2[cacheKey]) {
-            PushProcessor.cachedGlobToRe2[cacheKey] = RE2JS.compile(
-                prefix + "(" + globToRegexp(pattern) + ")" + suffix,
-                RE2JS.CASE_INSENSITIVE,
-            );
+        let matcher = PushProcessor.cachedGlobMatchers.get(cacheKey);
+        if (!matcher) {
+            matcher = compileGlob(pattern, {
+                match: alignToWordBoundary ? GlobMatch.Words : GlobMatch.Whole,
+                caseInsensitive: true,
+            });
+            PushProcessor.cachedGlobMatchers.set(cacheKey, matcher);
         }
-        return PushProcessor.cachedGlobToRe2[cacheKey];
+        return matcher;
     }
 
     /**
@@ -412,8 +385,7 @@ export class PushProcessor {
         toRemoveKeys.forEach((k) => this.parsedKeys.delete(k));
     }
 
-    private static cachedGlobToRegex: Record<string, RegExp> = {}; // $glob: RegExp
-    private static cachedGlobToRe2: Record<string, RE2JS> = {}; // $glob: RE2JS
+    private static cachedGlobMatchers = /*#__PURE__*/ new Map<string, GlobMatcher>(); // `${alignToWordBoundary}-${glob}`: matcher
 
     private matchingRuleFromKindSet(ev: MatrixEvent, kindset: PushRuleSet): IAnnotatedPushRule | null {
         for (const kind of RULEKINDS_IN_ORDER) {
@@ -627,7 +599,7 @@ export class PushProcessor {
 
         // Align to word boundary on `content.body` matches, whole string otherwise
         // https://spec.matrix.org/v1.13/client-server-api/#conditions-1
-        return PushProcessor.getPushRuleGlobRe2(cond.pattern, cond.key === "content.body").test(val);
+        return PushProcessor.getPushRuleGlobMatcher(cond.pattern, cond.key === "content.body").test(val);
     }
 
     /**
@@ -831,51 +803,10 @@ export class PushProcessor {
         return !rule.conditions?.some((cond) => !this.eventFulfillsCondition(cond, ev));
     }
 
-    /**
-     * Get the user's push actions for the given event
-     */
-    public actionsForEvent(ev: MatrixEvent): IActionsObject {
-        const { actions } = this.pushActionsForEventAndRulesets(ev, this.client.pushRules);
-        return actions || ({} as IActionsObject);
-    }
-
     public actionsAndRuleForEvent(ev: MatrixEvent): {
         actions?: IActionsObject;
         rule?: IAnnotatedPushRule;
     } {
         return this.pushActionsForEventAndRulesets(ev, this.client.pushRules);
-    }
-
-    /**
-     * Get one of the users push rules by its ID
-     *
-     * @param ruleId - The ID of the rule to search for
-     * @returns The push rule, or null if no such rule was found
-     */
-    public getPushRuleById(ruleId: string): IPushRule | null {
-        const result = this.getPushRuleAndKindById(ruleId);
-        return result?.rule ?? null;
-    }
-
-    /**
-     * Get one of the users push rules by its ID
-     *
-     * @param ruleId - The ID of the rule to search for
-     * @returns rule The push rule, or null if no such rule was found
-     * @returns kind - The PushRuleKind of the rule to search for
-     */
-    public getPushRuleAndKindById(ruleId: string): { rule: IPushRule; kind: PushRuleKind } | null {
-        for (const scope of ["global"] as const) {
-            if (this.client.pushRules?.[scope] === undefined) continue;
-
-            for (const kind of RULEKINDS_IN_ORDER) {
-                if (this.client.pushRules[scope][kind] === undefined) continue;
-
-                for (const rule of this.client.pushRules[scope][kind]) {
-                    if (rule.rule_id === ruleId) return { rule, kind };
-                }
-            }
-        }
-        return null;
     }
 }

@@ -14,40 +14,10 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-import { getEncryptionKeyMapKey, type CallMembershipIdentityParts } from "./EncryptionManager.ts";
-import type { InboundEncryptionSession, EncryptionKeyMapKey, RtcSlotEventContent, SlotDescription } from "./types.ts";
+import type { RtcSlotEventContent, SlotDescription } from "./types.ts";
 import type { Room } from "../models/room.ts";
 import { EventTimeline } from "../models/event-timeline.ts";
 import { EventType } from "../@types/event.ts";
-
-/**
- * Detects when a key for a given index is outdated.
- */
-export class OutdatedKeyFilter {
-    // Map of participantId -> keyIndex -> timestamp
-    private tsBuffer: Map<EncryptionKeyMapKey, Map<number, number>> = new Map();
-
-    /**
-     * Check if there is a recent key with the same keyId (index) and then use the creationTS to decide what to
-     * do with the key. If the key received is older than the one already in the buffer, it is ignored.
-     * @param participantId
-     * @param item
-     */
-    public isOutdated(membership: CallMembershipIdentityParts, item: InboundEncryptionSession): boolean {
-        const mapKey = getEncryptionKeyMapKey(membership);
-        if (!this.tsBuffer.has(mapKey)) {
-            this.tsBuffer.set(mapKey, new Map<number, number>());
-        }
-
-        const latestTimestamp = this.tsBuffer.get(mapKey)?.get(item.keyIndex);
-        if (latestTimestamp && latestTimestamp > item.creationTS) {
-            // The existing key is more recent, ignore this one
-            return true;
-        }
-        this.tsBuffer.get(mapKey)!.set(item.keyIndex, item.creationTS);
-        return false;
-    }
-}
 
 /**
  * Converts a slot ID into it's component application and ID portions.

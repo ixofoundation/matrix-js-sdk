@@ -19,7 +19,6 @@ import { type Room } from "../models/room.ts";
 import { type SyncUserProfile, type User } from "../models/user.ts";
 import { type IEvent, type MatrixEvent } from "../models/event.ts";
 import { type Filter } from "../filter.ts";
-import { type RoomSummary } from "../models/room-summary.ts";
 import { type IMinimalEvent, type IRooms, type ISyncResponse } from "../sync-accumulator.ts";
 import { type IStartClientOpts } from "../client.ts";
 import { type IStateEventWithRoomId } from "../@types/search.ts";
@@ -87,12 +86,6 @@ export interface IStore {
      * Permanently delete a room.
      */
     removeRoom(roomId: string): void;
-
-    /**
-     * Retrieve a summary of all the rooms.
-     * @returns A summary of each room.
-     */
-    getRoomSummaries(): RoomSummary[];
 
     /**
      * Store a User.
@@ -272,14 +265,6 @@ export interface IStore {
      * @returns The stored profile, or undefined if no profile is stored for this user ID.
      */
     getUserProfile(userId: string): Promise<SyncUserProfile | undefined>;
-
-    /**
-     * Remove all stored events matching the given IDs from the stored accumulated
-     * sync.
-     * @param roomId The target room.
-     * @param eventIds IDs of events to remove.
-     */
-    removeEventsFromRoom(roomId: string, eventIds: string[]): Promise<void>;
 
     /**
      * Stop the store and perform any appropriate cleanup

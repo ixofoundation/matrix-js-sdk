@@ -1,10 +1,7 @@
-import { type CallErrorCode } from "./call.ts";
-import { NamespacedValue } from "../NamespacedValue.ts";
+// ixo fork: legacy WebRTC calls were removed. This module keeps the content types of the legacy call events,
+// which the `TimelineEvents` map refers to.
 
-export const SDPStreamMetadataKey = new NamespacedValue(
-    "sdp_stream_metadata",
-    "org.matrix.msc3077.sdp_stream_metadata",
-);
+import { type CallErrorCode } from "./call-constants.ts";
 
 export enum SDPStreamMetadataPurpose {
     Usermedia = "m.usermedia",
@@ -66,25 +63,12 @@ export interface MCallInviteNegotiate extends MCallBase {
     "org.matrix.msc3077.sdp_stream_metadata"?: SDPStreamMetadata;
 }
 
-export interface MCallSDPStreamMetadataChanged extends MCallBase {
-    "sdp_stream_metadata"?: SDPStreamMetadata;
-    "org.matrix.msc3077.sdp_stream_metadata"?: SDPStreamMetadata;
-}
-
 export interface MCallReplacesEvent extends MCallBase {
     replacement_id: string;
     target_user: CallReplacesTarget;
     create_call: string;
     await_call: string;
     target_room: string;
-}
-
-export interface MCAllAssertedIdentity extends MCallBase {
-    asserted_identity: {
-        id: string;
-        display_name: string;
-        avatar_url: string;
-    };
 }
 
 export interface MCallCandidates extends MCallBase {

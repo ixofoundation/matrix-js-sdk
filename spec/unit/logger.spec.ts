@@ -14,8 +14,6 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-import loglevel from "loglevel";
-
 import { DebugLogger, logger } from "../../src/logger.ts";
 
 afterEach(() => {
@@ -33,18 +31,75 @@ describe("logger", () => {
     });
 
     it("should allow creation of child loggers which add a prefix", () => {
-        vi.spyOn(loglevel, "getLogger");
         vi.spyOn(console, "debug").mockReturnValue(undefined);
 
         const childLogger = logger.getChild("[prefix1]");
-        expect(loglevel.getLogger).toHaveBeenCalledWith("matrix-[prefix1]");
         childLogger.debug("test1");
         expect(console.debug).toHaveBeenCalledWith("[prefix1]", "test1");
 
         const grandchildLogger = childLogger.getChild("[prefix2]");
-        expect(loglevel.getLogger).toHaveBeenCalledWith("matrix-[prefix1][prefix2]");
         grandchildLogger.debug("test2");
         expect(console.debug).toHaveBeenCalledWith("[prefix1][prefix2]", "test2");
+    });
+
+    // The IXO fork replaced `loglevel` with a small console logger. These tests pin the behaviour that `loglevel`
+    // had with the configuration the SDK gave it (level DEBUG, `log` as `debug`, console looked up per call).
+    it("sends info, warn and error to the matching console method, with the prefix", () => {
+        const info = vi.spyOn(console, "info").mockReturnValue(undefined);
+        const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
+        const error = vi.spyOn(console, "error").mockReturnValue(undefined);
+        const child = logger.getChild("[p]");
+
+        logger.info("i1", 1);
+        child.info("i2");
+        logger.warn("w1");
+        child.warn("w2", { a: 1 });
+        logger.error("e1");
+        child.error("e2");
+
+        expect(info.mock.calls).toEqual([
+            ["i1", 1],
+            ["[p]", "i2"],
+        ]);
+        expect(warn.mock.calls).toEqual([["w1"], ["[p]", "w2", { a: 1 }]]);
+        expect(error.mock.calls).toEqual([["e1"], ["[p]", "e2"]]);
+    });
+
+    it("prints nothing for trace (the SDK logger runs at debug level)", () => {
+        const trace = vi.spyOn(console, "trace").mockReturnValue(undefined);
+        const debug = vi.spyOn(console, "debug").mockReturnValue(undefined);
+        const log = vi.spyOn(console, "log").mockReturnValue(undefined);
+        logger.trace("t");
+        logger.getChild("[c]").trace("t");
+        expect(trace).not.toHaveBeenCalled();
+        expect(debug).not.toHaveBeenCalled();
+        expect(log).not.toHaveBeenCalled();
+    });
+
+    it("looks up the console method on every call, not once at creation", () => {
+        const child = logger.getChild("[late]");
+        const replacement = vi.fn();
+        const original = console.warn;
+        console.warn = replacement;
+        try {
+            child.warn("after replacement");
+        } finally {
+            console.warn = original;
+        }
+        expect(replacement).toHaveBeenCalledWith("[late]", "after replacement");
+    });
+
+    it("does not add an empty prefix", () => {
+        const debug = vi.spyOn(console, "debug").mockReturnValue(undefined);
+        logger.getChild("").debug("x");
+        expect(debug).toHaveBeenCalledWith("x");
+    });
+
+    it("prefixes lines when a method is called detached from its logger", () => {
+        const debug = vi.spyOn(console, "debug").mockReturnValue(undefined);
+        const detached = logger.getChild("[d]").debug;
+        detached("x");
+        expect(debug).toHaveBeenCalledWith("[d]", "x");
     });
 });
 

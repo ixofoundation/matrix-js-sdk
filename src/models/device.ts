@@ -73,13 +73,4 @@ export class Device {
     public getFingerprint(): string | undefined {
         return this.keys.get(`ed25519:${this.deviceId}`);
     }
-
-    /**
-     * Get the identity key for this device (ie, the Curve25519 key)
-     *
-     * @returns base64-encoded identity key of this device
-     */
-    public getIdentityKey(): string | undefined {
-        return this.keys.get(`curve25519:${this.deviceId}`);
-    }
 }

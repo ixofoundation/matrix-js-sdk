@@ -18,14 +18,8 @@ import { type Json, type JsonValue } from "../@types/json.ts";
 import { type MatrixClient } from "../matrix.ts";
 import { type MatrixEvent } from "./event.ts";
 import { TypedEventEmitter } from "./typed-event-emitter.ts";
-
-export enum UserEvent {
-    DisplayName = "User.displayName",
-    AvatarUrl = "User.avatarUrl",
-    Presence = "User.presence",
-    CurrentlyActive = "User.currentlyActive",
-    LastPresenceTs = "User.lastPresenceTs",
-}
+import { UserEvent } from "./user-constants.ts";
+export { UserEvent } from "./user-constants.ts";
 
 /**
  * An object of extended profile attributes for a user as it arrives down the sync stream.
@@ -295,14 +289,5 @@ export class User extends TypedEventEmitter<UserEvent, UserEventHandlerMap> {
      */
     public getLastModifiedTime(): number {
         return this.modified;
-    }
-
-    /**
-     * Get the absolute timestamp when this User was last known active on the server.
-     * It is *NOT* accurate if this.currentlyActive is true.
-     * @returns The timestamp
-     */
-    public getLastActiveTs(): number {
-        return this.lastPresenceTs - this.lastActiveAgo;
     }
 }

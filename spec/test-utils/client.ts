@@ -94,8 +94,6 @@ export const mockClientMethodsEvents = () => ({
  * @knipignore
  */
 export const mockClientMethodsServer = (): Partial<Record<MethodLikeKeys<MatrixClient>, unknown>> => ({
-    getIdentityServerUrl: vi.fn(),
     getHomeserverUrl: vi.fn(),
-    getCachedCapabilities: vi.fn().mockReturnValue({}),
     doesServerSupportUnstableFeature: vi.fn().mockResolvedValue(false),
 });

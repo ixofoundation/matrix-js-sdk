@@ -14,9 +14,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-import { NamespacedValue } from "matrix-events-sdk";
-
 import { isEventTypeSame } from "../../../src/@types/extensible_events";
+import { NamespacedValue } from "../../../src/extensible_events_v1/NamespacedValue";
 
 describe("isEventTypeSame", () => {
     it("should match string and string", () => {

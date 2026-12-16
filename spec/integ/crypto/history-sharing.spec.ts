@@ -30,6 +30,7 @@ import {
     type MatrixClient,
     MsgType,
 } from "../../../src";
+import { storeSessionBackupPrivateKey } from "../../test-utils/crypto-trust.ts";
 import { E2EKeyReceiver } from "../../test-utils/E2EKeyReceiver.ts";
 import { SyncResponder } from "../../test-utils/SyncResponder.ts";
 import { mockInitialApiRequests, mockSetupCrossSigningRequests } from "../../test-utils/mockEndpoints.ts";
@@ -197,7 +198,6 @@ describe("History Sharing", () => {
         await event.getDecryptionPromise();
         expect(event.getType()).toEqual("m.room.message");
         expect(event.getContent().body).toEqual("Hi!");
-        expect(event.getKeyForwardingUser()).toEqual(aliceClient.getUserId());
         const encryptionInfo = await bobClient.getCrypto()!.getEncryptionInfoForEvent(event);
         expect(encryptionInfo?.shieldColour).toEqual(EventShieldColour.GREY);
         expect(encryptionInfo?.shieldReason).toEqual(EventShieldReason.AUTHENTICITY_NOT_GUARANTEED);
@@ -288,7 +288,6 @@ describe("History Sharing", () => {
         });
         expect(event.getType()).toEqual("m.room.message");
         expect(event.getContent().body).toEqual("Hello!");
-        expect(event.getKeyForwardingUser()).toEqual(aliceClient.getUserId());
         const encryptionInfo = await bobClient.getCrypto()!.getEncryptionInfoForEvent(event);
         expect(encryptionInfo?.shieldColour).toEqual(EventShieldColour.GREY);
         expect(encryptionInfo?.shieldReason).toEqual(EventShieldReason.AUTHENTICITY_NOT_GUARANTEED);
@@ -514,12 +513,11 @@ describe("History Sharing", () => {
             PER_ROOM_CURVE25519_KEY_BACKUP_DATA,
         );
 
-        await aliceClient
-            .getCrypto()!
-            .storeSessionBackupPrivateKey(
-                Buffer.from(BACKUP_DECRYPTION_KEY_BASE64, "base64"),
-                SIGNED_BACKUP_DATA.version,
-            );
+        await storeSessionBackupPrivateKey(
+            aliceClient.getCrypto(),
+            Buffer.from(BACKUP_DECRYPTION_KEY_BASE64, "base64"),
+            SIGNED_BACKUP_DATA.version,
+        );
 
         await aliceClient.getCrypto()!.checkKeyBackupAndEnable();
 
@@ -536,7 +534,6 @@ describe("History Sharing", () => {
         await event.getDecryptionPromise();
         expect(event.getType()).toEqual("m.room.message");
         expect(event.getContent().body).toEqual(CLEAR_EVENT.content!.body);
-        expect(event.getKeyForwardingUser()).toEqual(aliceClient.getUserId());
         const encryptionInfo = await bobClient.getCrypto()!.getEncryptionInfoForEvent(event);
         expect(encryptionInfo?.shieldColour).toEqual(EventShieldColour.GREY);
         expect(encryptionInfo?.shieldReason).toEqual(EventShieldReason.AUTHENTICITY_NOT_GUARANTEED);
@@ -629,7 +626,6 @@ describe("History Sharing", () => {
         expect(event.getId()).toEqual("$event_id");
         expect(event.getType()).toEqual("m.room.message");
         expect(event.getContent().body).toEqual("Hi!");
-        expect(event.getKeyForwardingUser()).toEqual(aliceClient.getUserId());
         const encryptionInfo = await bobNewClient.getCrypto()!.getEncryptionInfoForEvent(event);
         expect(encryptionInfo?.shieldColour).toEqual(EventShieldColour.GREY);
         expect(encryptionInfo?.shieldReason).toEqual(EventShieldReason.AUTHENTICITY_NOT_GUARANTEED);

@@ -158,10 +158,6 @@ export class RemoteIndexedDBStoreBackend implements IIndexedDBBackend {
         await this.doCmd("removeUserProfiles", [userIds]);
     }
 
-    public async removeEventsFromRoom(roomId: string, eventIds: string[]): Promise<void> {
-        await this.doCmd("removeEventsFromRoom", [roomId, eventIds]);
-    }
-
     private ensureStarted(): Promise<void> {
         if (!this.startPromiseResolvers) {
             this.startPromiseResolvers = Promise.withResolvers();

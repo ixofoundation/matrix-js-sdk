@@ -219,25 +219,25 @@ describe("NotificationService", function () {
 
     it("should bing on a user ID.", function () {
         testEvent.event.content!.body = "Hello @ali:matrix.org, how are you?";
-        const actions = pushProcessor.actionsForEvent(testEvent);
+        const actions = pushProcessor.actionsAndRuleForEvent(testEvent).actions ?? ({} as IActionsObject);
         expect(actions.tweaks.highlight).toEqual(true);
     });
 
     it("should bing on a partial user ID with an @.", function () {
         testEvent.event.content!.body = "Hello @ali, how are you?";
-        const actions = pushProcessor.actionsForEvent(testEvent);
+        const actions = pushProcessor.actionsAndRuleForEvent(testEvent).actions ?? ({} as IActionsObject);
         expect(actions.tweaks.highlight).toEqual(true);
     });
 
     it("should bing on a partial user ID without @.", function () {
         testEvent.event.content!.body = "Hello ali, how are you?";
-        const actions = pushProcessor.actionsForEvent(testEvent);
+        const actions = pushProcessor.actionsAndRuleForEvent(testEvent).actions ?? ({} as IActionsObject);
         expect(actions.tweaks.highlight).toEqual(true);
     });
 
     it("should bing on a case-insensitive user ID.", function () {
         testEvent.event.content!.body = "Hello @AlI:matrix.org, how are you?";
-        const actions = pushProcessor.actionsForEvent(testEvent);
+        const actions = pushProcessor.actionsAndRuleForEvent(testEvent).actions ?? ({} as IActionsObject);
         expect(actions.tweaks.highlight).toEqual(true);
     });
 
@@ -245,13 +245,13 @@ describe("NotificationService", function () {
 
     it("should bing on a display name.", function () {
         testEvent.event.content!.body = "Hello Alice M, how are you?";
-        const actions = pushProcessor.actionsForEvent(testEvent);
+        const actions = pushProcessor.actionsAndRuleForEvent(testEvent).actions ?? ({} as IActionsObject);
         expect(actions.tweaks.highlight).toEqual(true);
     });
 
     it("should bing on a case-insensitive display name.", function () {
         testEvent.event.content!.body = "Hello ALICE M, how are you?";
-        const actions = pushProcessor.actionsForEvent(testEvent);
+        const actions = pushProcessor.actionsAndRuleForEvent(testEvent).actions ?? ({} as IActionsObject);
         expect(actions.tweaks.highlight).toEqual(true);
     });
 
@@ -259,19 +259,19 @@ describe("NotificationService", function () {
 
     it("should bing on a bing word.", function () {
         testEvent.event.content!.body = "I really like coffee";
-        const actions = pushProcessor.actionsForEvent(testEvent);
+        const actions = pushProcessor.actionsAndRuleForEvent(testEvent).actions ?? ({} as IActionsObject);
         expect(actions.tweaks.highlight).toEqual(true);
     });
 
     it("should bing on case-insensitive bing words.", function () {
         testEvent.event.content!.body = "Coffee is great";
-        const actions = pushProcessor.actionsForEvent(testEvent);
+        const actions = pushProcessor.actionsAndRuleForEvent(testEvent).actions ?? ({} as IActionsObject);
         expect(actions.tweaks.highlight).toEqual(true);
     });
 
     it("should bing on wildcard (.*) bing words.", function () {
         testEvent.event.content!.body = "It was foomahbar I think.";
-        const actions = pushProcessor.actionsForEvent(testEvent);
+        const actions = pushProcessor.actionsAndRuleForEvent(testEvent).actions ?? ({} as IActionsObject);
         expect(actions.tweaks.highlight).toEqual(true);
     });
 
@@ -299,7 +299,7 @@ describe("NotificationService", function () {
             content: {},
         });
 
-        const actions = pushProcessor.actionsForEvent(testEvent);
+        const actions = pushProcessor.actionsAndRuleForEvent(testEvent).actions ?? ({} as IActionsObject);
         expect(actions.tweaks.highlight).toBeFalsy();
         expect(actions.tweaks.sound).toBeFalsy();
         expect(actions.notify).toBeFalsy();
@@ -311,7 +311,7 @@ describe("NotificationService", function () {
         // The following body is an object (not a string) and thus is invalid
         // for matching against.
         testEvent.event.content!.body = { foo: "bar" };
-        const actions = pushProcessor.actionsForEvent(testEvent);
+        const actions = pushProcessor.actionsAndRuleForEvent(testEvent).actions ?? ({} as IActionsObject);
         expect(actions.tweaks.highlight).toEqual(false);
     });
 
@@ -345,6 +345,9 @@ describe("NotificationService", function () {
             ["requires word boundaries in a message body", "content.body", "he", "the", false],
             ["accepts word boundaries in a message body", "content.body", "he", "the he!", true],
             ["does not substring-match a non-body property", "content.value", "foo", "prefix foo suffix", false],
+            ["matches a message body case-insensitively", "content.body", "HELLO", "well hello there", true],
+            ["matches a whole non-body property case-insensitively", "content.value", "f?o*", "FOObar", true],
+            ["does not let wildcards match a line feed", "content.value", "a*b", "a\nb", false],
         ])("%s", (_, key, pattern, value, expected) => {
             expect(matches(key, pattern, value)).toBe(expected);
         });
@@ -402,7 +405,7 @@ describe("NotificationService", function () {
                 prev_content: prevContent,
             });
 
-            return pushProcessor.actionsForEvent(testEvent);
+            return pushProcessor.actionsAndRuleForEvent(testEvent).actions ?? ({} as IActionsObject);
         };
 
         const assertDoesNotify = (actions: IActionsObject): void => {
@@ -589,7 +592,7 @@ describe("NotificationService", function () {
                 },
             });
 
-            const actions = pushProcessor.actionsForEvent(testEvent);
+            const actions = pushProcessor.actionsAndRuleForEvent(testEvent).actions ?? ({} as IActionsObject);
             expect(!!actions?.notify).toBe(expected);
         });
     });
@@ -658,7 +661,7 @@ describe("NotificationService", function () {
                 },
             });
 
-            const actions = pushProcessor.actionsForEvent(testEvent);
+            const actions = pushProcessor.actionsAndRuleForEvent(testEvent).actions ?? ({} as IActionsObject);
             expect(actions?.notify).toBe(expected ? true : undefined);
         });
     });
@@ -706,29 +709,6 @@ describe("NotificationService", function () {
                 testEvent,
             ),
         ).toBe(expected);
-    });
-
-    describe("getPushRuleById()", () => {
-        it("returns null when rule id is not in rule set", () => {
-            expect(pushProcessor.getPushRuleById("non-existant-rule")).toBeNull();
-        });
-
-        it("returns push rule when it is found in rule set", () => {
-            expect(pushProcessor.getPushRuleById(".org.matrix.msc3914.rule.room.call")).toEqual(msc3914RoomCallRule);
-        });
-    });
-
-    describe("getPushRuleAndKindById()", () => {
-        it("returns null when rule id is not in rule set", () => {
-            expect(pushProcessor.getPushRuleAndKindById("non-existant-rule")).toBeNull();
-        });
-
-        it("returns push rule when it is found in rule set", () => {
-            expect(pushProcessor.getPushRuleAndKindById(".org.matrix.msc3914.rule.room.call")).toEqual({
-                kind: "underride",
-                rule: msc3914RoomCallRule,
-            });
-        });
     });
 
     describe("test intentional mentions behaviour", () => {
@@ -1085,27 +1065,5 @@ describe("rewriteDefaultRules", () => {
             ".m.rule.encrypted",
             ".im.vector.jitsi",
         ]);
-    });
-});
-
-describe("getPushRuleGlobRegex", () => {
-    it("should not confuse flags in cache", () => {
-        const pattern = "Test";
-        const regex1 = PushProcessor.getPushRuleGlobRegex(pattern, false, "i");
-        const regex2 = PushProcessor.getPushRuleGlobRegex(pattern, false, "g");
-        const regex3 = PushProcessor.getPushRuleGlobRegex(pattern, false, "i");
-
-        expect(regex1.flags).toBe("i");
-        expect(regex2.flags).toBe("g");
-
-        expect(regex1).not.toEqual(regex2);
-        expect(regex1).toEqual(regex3);
-    });
-
-    it("should not include word boundary in match", () => {
-        const pattern = "@room";
-        const regex = PushProcessor.getPushRuleGlobRegex(pattern, true);
-        const input = "Foo @room Bar";
-        expect(input.split(regex)).toEqual(["Foo ", "@room", " Bar"]);
     });
 });

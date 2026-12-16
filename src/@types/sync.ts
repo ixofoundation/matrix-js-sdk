@@ -21,7 +21,7 @@ import { ServerControlledNamespacedValue } from "../NamespacedValue.ts";
  *
  * @experimental
  */
-export const UNREAD_THREAD_NOTIFICATIONS = new ServerControlledNamespacedValue(
+export const UNREAD_THREAD_NOTIFICATIONS = /*#__PURE__*/ new ServerControlledNamespacedValue(
     "unread_thread_notifications",
     "org.matrix.msc3773.unread_thread_notifications",
 );

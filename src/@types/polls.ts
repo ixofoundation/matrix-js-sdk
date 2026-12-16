@@ -14,25 +14,30 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-import { type EitherAnd, UnstableValue } from "matrix-events-sdk";
-
+import { UnstableValue } from "../extensible_events_v1/NamespacedValue.ts";
 import {
     type ExtensibleAnyMessageEventContent,
     type REFERENCE_RELATION,
     type RelatesToRelationship,
     type TSNamespace,
 } from "./extensible_events.ts";
-import { type EmptyObject } from "./common.ts";
+import { type EitherAnd, type EmptyObject } from "./common.ts";
 
 /**
  * Identifier for a disclosed poll.
  */
-export const M_POLL_KIND_DISCLOSED = new UnstableValue("m.poll.disclosed", "org.matrix.msc3381.poll.disclosed");
+export const M_POLL_KIND_DISCLOSED = /*#__PURE__*/ new UnstableValue(
+    "m.poll.disclosed",
+    "org.matrix.msc3381.poll.disclosed",
+);
 
 /**
  * Identifier for an undisclosed poll.
  */
-export const M_POLL_KIND_UNDISCLOSED = new UnstableValue("m.poll.undisclosed", "org.matrix.msc3381.poll.undisclosed");
+export const M_POLL_KIND_UNDISCLOSED = /*#__PURE__*/ new UnstableValue(
+    "m.poll.undisclosed",
+    "org.matrix.msc3381.poll.undisclosed",
+);
 
 /**
  * Any poll kind.
@@ -47,7 +52,7 @@ export type KnownPollKind = typeof M_POLL_KIND_DISCLOSED | typeof M_POLL_KIND_UN
 /**
  * The namespaced value for m.poll.start
  */
-export const M_POLL_START = new UnstableValue("m.poll.start", "org.matrix.msc3381.poll.start");
+export const M_POLL_START = /*#__PURE__*/ new UnstableValue("m.poll.start", "org.matrix.msc3381.poll.start");
 
 /**
  * The m.poll.start type within event content
@@ -80,7 +85,7 @@ export type PollStartEventContent = PollStartEvent & ExtensibleAnyMessageEventCo
 /**
  * The namespaced value for m.poll.response
  */
-export const M_POLL_RESPONSE = new UnstableValue("m.poll.response", "org.matrix.msc3381.poll.response");
+export const M_POLL_RESPONSE = /*#__PURE__*/ new UnstableValue("m.poll.response", "org.matrix.msc3381.poll.response");
 
 /**
  * The m.poll.response type within event content
@@ -105,7 +110,7 @@ export type PollResponseEventContent = PollResponseEvent & RelatesToRelationship
 /**
  * The namespaced value for m.poll.end
  */
-export const M_POLL_END = new UnstableValue("m.poll.end", "org.matrix.msc3381.poll.end");
+export const M_POLL_END = /*#__PURE__*/ new UnstableValue("m.poll.end", "org.matrix.msc3381.poll.end");
 
 /**
  * The event definition for an m.poll.end event (in content)

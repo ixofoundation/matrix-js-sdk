@@ -22,6 +22,7 @@ import { IDBFactory } from "fake-indexeddb";
 import Olm from "@matrix-org/olm";
 import { type RouteResponse } from "fetch-mock";
 
+import { setDeviceVerified, storeSessionBackupPrivateKey } from "../../test-utils/crypto-trust.ts";
 import * as testUtils from "../../test-utils/test-utils";
 import {
     emitPromise,
@@ -69,7 +70,6 @@ import {
 } from "../../test-utils/mockEndpoints";
 import { type SecretStorageKeyDescription } from "../../../src/secret-storage";
 import {
-    CrossSigningKey,
     type CryptoCallbacks,
     DecryptionFailureCode,
     type DeviceIsolationMode,
@@ -97,7 +97,10 @@ import { AccountDataAccumulator } from "../../test-utils/AccountDataAccumulator"
 import { UNSIGNED_MEMBERSHIP_FIELD } from "../../../src/@types/event";
 import { KnownMembership } from "../../../src/@types/membership";
 import { RustBackupManager, type KeyBackup } from "../../../src/rust-crypto/backup.ts";
+import { type RustCrypto } from "../../../src/rust-crypto/rust-crypto.ts";
 import { CryptoEvent } from "../../../src/crypto-api";
+import { type IMegolmSessionData } from "../../../src/@types/crypto.ts";
+import { type ISavedSync } from "../../../src/store/index.ts";
 
 afterEach(() => {
     // reset fake-indexeddb after each test, to make sure we don't leak connections
@@ -355,6 +358,139 @@ describe("crypto", () => {
         expect(decryptedEvent.getContent().body).toEqual("42");
     });
 
+    // Upstream decrypted every encrypted event of a sync timeline as a side effect of the poll/beacon
+    // scan (`injectRoomEvents` → `processBeaconEvents` → `room.processPollEvents`). The fork removed polls
+    // and beacons (45.2.0-ixo.3) and with them that decryption: only `decryptCriticalEvents` was left, which
+    // covers the last event (or the events from the read receipt on). These tests decrypt for real with the
+    // rust crypto and never ask for decryption themselves: the SDK must have done it.
+    describe("decrypts every encrypted event of a sync timeline, not only the last one", () => {
+        const BODIES = ["m1", "m2", "m3", "m4"];
+
+        /** Encrypts one message per body with `groupSession`, oldest first. */
+        function encryptMessages(groupSession: Olm.OutboundGroupSession): IEvent[] {
+            return BODIES.map((body) =>
+                encryptMegolmEvent({
+                    senderKey: testSenderKey,
+                    groupSession,
+                    room_id: ROOM_ID,
+                    plaintext: { content: { body, msgtype: "m.text" } },
+                }),
+            );
+        }
+
+        /** The room key of `groupSession` as an export, as the crypto store holds it from an earlier visit. */
+        function exportGroupSession(groupSession: Olm.OutboundGroupSession): IMegolmSessionData {
+            const inbound = new Olm.InboundGroupSession();
+            try {
+                inbound.create(groupSession.session_key());
+                return {
+                    algorithm: "m.megolm.v1.aes-sha2",
+                    room_id: ROOM_ID,
+                    sender_key: testSenderKey,
+                    session_id: groupSession.session_id(),
+                    session_key: inbound.export_session(inbound.first_known_index()),
+                    sender_claimed_keys: { ed25519: JSON.parse(testOlmAccount.identity_keys()).ed25519 },
+                    forwarding_curve25519_key_chain: [],
+                };
+            } finally {
+                inbound.free();
+            }
+        }
+
+        /** Waits (up to 5 s) until every event of the room's live timeline is decrypted; returns their bodies. */
+        async function waitForAllDecrypted(): Promise<string[]> {
+            return vi.waitFor(
+                () => {
+                    const events = aliceClient.getRoom(ROOM_ID)?.getLiveTimeline().getEvents() ?? [];
+                    expect(events.map((e) => e.getContent().body)).toEqual(BODIES);
+                    expect(events.every((e) => e.getType() === "m.room.message" && !e.isDecryptionFailure())).toBe(
+                        true,
+                    );
+                    return events.map((e) => e.getContent().body as string);
+                },
+                { timeout: 5000, interval: 20 },
+            );
+        }
+
+        it("in a live sync that also brings the room key", async () => {
+            expectAliceKeyQuery({ device_keys: { "@alice:localhost": {} }, failures: {} });
+            await startClientAndAwaitFirstSync();
+
+            const p2pSession = await createOlmSession(testOlmAccount, keyReceiver);
+            const groupSession = new Olm.OutboundGroupSession();
+            groupSession.create();
+            const roomKeyEncrypted = encryptGroupSessionKey({
+                recipient: aliceClient.getUserId()!,
+                recipientCurve25519Key: keyReceiver.getDeviceKey(),
+                recipientEd25519Key: keyReceiver.getSigningKey(),
+                olmAccount: testOlmAccount,
+                p2pSession: p2pSession,
+                groupSession: groupSession,
+                room_id: ROOM_ID,
+            });
+
+            syncResponder.sendOrQueueSyncResponse({
+                next_batch: 2,
+                to_device: { events: [roomKeyEncrypted] },
+                rooms: { join: { [ROOM_ID]: { timeline: { events: encryptMessages(groupSession) } } } },
+            });
+            await syncPromise(aliceClient);
+
+            expect(await waitForAllDecrypted()).toEqual(BODIES);
+        });
+
+        it("in the initial sync of a cold start, with the room key already in the crypto store", async () => {
+            const groupSession = new Olm.OutboundGroupSession();
+            groupSession.create();
+            await aliceClient.getCrypto()!.importRoomKeys([exportGroupSession(groupSession)]);
+
+            expectAliceKeyQuery({ device_keys: { "@alice:localhost": {} }, failures: {} });
+            mockInitialApiRequests(aliceClient.getHomeserverUrl());
+            syncResponder.sendOrQueueSyncResponse({
+                next_batch: 1,
+                rooms: { join: { [ROOM_ID]: { timeline: { events: encryptMessages(groupSession) } } } },
+            });
+            aliceClient.startClient();
+            await syncPromise(aliceClient);
+
+            expect(await waitForAllDecrypted()).toEqual(BODIES);
+        });
+
+        it("in the saved sync of a warm start (page reload), before any live sync answers", async () => {
+            const groupSession = new Olm.OutboundGroupSession();
+            groupSession.create();
+            await aliceClient.getCrypto()!.importRoomKeys([exportGroupSession(groupSession)]);
+
+            const saved: ISavedSync = {
+                nextBatch: "s_saved",
+                roomsData: {
+                    invite: {},
+                    leave: {},
+                    knock: {},
+                    join: {
+                        [ROOM_ID]: {
+                            timeline: { events: encryptMessages(groupSession), prev_batch: "p0", limited: false },
+                            state: { events: [] },
+                        } as any,
+                    },
+                },
+                accountData: [],
+            };
+            vi.spyOn(aliceClient.store, "getSavedSync").mockResolvedValue(saved);
+            vi.spyOn(aliceClient.store, "getSavedSyncToken").mockResolvedValue(saved.nextBatch);
+            const fromCache: boolean[] = [];
+            aliceClient.on(ClientEvent.Sync, (_state, _old, data) => fromCache.push(!!data?.fromCache));
+
+            expectAliceKeyQuery({ device_keys: { "@alice:localhost": {} }, failures: {} });
+            mockInitialApiRequests(aliceClient.getHomeserverUrl());
+            // No live sync is answered: only the saved sync is processed.
+            aliceClient.startClient();
+
+            expect(await waitForAllDecrypted()).toEqual(BODIES);
+            expect(fromCache).toEqual([true]);
+        });
+    });
+
     describe("Unable to decrypt error codes", function () {
         it("Decryption fails with UISI error", async () => {
             expectAliceKeyQuery({ device_keys: { "@alice:localhost": {} }, failures: {} });
@@ -478,17 +614,16 @@ describe("crypto", () => {
                 fetchMock.get("path:/_matrix/client/v3/room_keys/version", testData.SIGNED_BACKUP_DATA);
                 await startClientAndAwaitFirstSync();
 
-                await aliceClient
-                    .getCrypto()!
-                    .storeSessionBackupPrivateKey(
-                        Buffer.from(testData.BACKUP_DECRYPTION_KEY_BASE64, "base64"),
-                        testData.SIGNED_BACKUP_DATA.version,
-                    );
+                await storeSessionBackupPrivateKey(
+                    aliceClient.getCrypto(),
+                    Buffer.from(testData.BACKUP_DECRYPTION_KEY_BASE64, "base64"),
+                    testData.SIGNED_BACKUP_DATA.version,
+                );
 
                 // Tell Alice to trust the dummy device that signed the backup
                 const devices = await aliceClient.getCrypto()!.getUserDeviceInfo([TEST_USER_ID]);
                 expect(devices.get(TEST_USER_ID)!.keys()).toContain(testData.TEST_DEVICE_ID);
-                await aliceClient.getCrypto()!.setDeviceVerified(testData.TEST_USER_ID, testData.TEST_DEVICE_ID);
+                await setDeviceVerified(aliceClient.getCrypto(), testData.TEST_USER_ID, testData.TEST_DEVICE_ID);
 
                 // Tell Alice to check and enable backup
                 await aliceClient.getCrypto()!.checkKeyBackupAndEnable();
@@ -650,7 +785,7 @@ describe("crypto", () => {
                 expectAliceKeyQuery({ device_keys: { "@alice:localhost": {} }, failures: {} });
 
                 // Start by using Invisible crypto mode
-                aliceClient.getCrypto()!.setDeviceIsolationMode(isolationMode);
+                (aliceClient.getCrypto() as RustCrypto)["deviceIsolationMode"] = isolationMode;
 
                 await startClientAndAwaitFirstSync();
 
@@ -859,32 +994,6 @@ describe("crypto", () => {
         await room.decryptCriticalEvents();
         const event = room.getLiveTimeline().getEvents()[0];
         expect(event.getContent().body).toEqual("42");
-    });
-
-    it("prepareToEncrypt", async () => {
-        const homeserverUrl = aliceClient.getHomeserverUrl();
-        const keyResponder = new E2EKeyResponder(homeserverUrl);
-        keyResponder.addKeyReceiver("@alice:localhost", keyReceiver);
-
-        const testDeviceKeys = getTestOlmAccountKeys(testOlmAccount, "@bob:xyz", "DEVICE_ID");
-        keyResponder.addDeviceKeys(testDeviceKeys);
-
-        await startClientAndAwaitFirstSync();
-
-        // tell alice she is sharing a room with bob
-        syncResponder.sendOrQueueSyncResponse(getSyncResponse(["@bob:xyz"]));
-        await syncPromise(aliceClient);
-
-        // Alice should claim one of Bob's OTKs
-        expectAliceKeyClaim(getTestKeysClaimResponse("@bob:xyz"));
-
-        // fire off the prepare request
-        const room = aliceClient.getRoom(ROOM_ID);
-        expect(room).toBeTruthy();
-        aliceClient.getCrypto()?.prepareToEncrypt(room!);
-
-        // we expect to get a room key message
-        await expectSendRoomKey("@bob:xyz", testOlmAccount);
     });
 
     // eslint-disable-next-line @vitest/expect-expect
@@ -1881,7 +1990,8 @@ describe("crypto", () => {
                     .signatures;
                 expect(signatures).toBeDefined();
                 expect(signatures![aliceClient.getUserId()!]).toBeDefined();
-                const mskId = await aliceClient.getCrypto()!.getCrossSigningKeyId(CrossSigningKey.Master);
+                const ownIdentity = await (aliceClient.getCrypto() as RustCrypto)["getOwnIdentity"]();
+                const mskId = Object.values(JSON.parse(ownIdentity!.masterKey).keys)[0];
                 expect(signatures![aliceClient.getUserId()!][`ed25519:${mskId}`]).toBeDefined();
             });
 
@@ -2081,7 +2191,6 @@ describe("crypto", () => {
             expect(verificationStatus.known).toBe(false); // We haven't actually stashed a copy of Alice's identity
             expect(verificationStatus.isVerified()).toBe(false);
             expect(verificationStatus.isCrossSigningVerified()).toBe(false);
-            expect(verificationStatus.wasCrossSigningVerified()).toBe(false);
             expect(verificationStatus.needsUserApproval).toBe(false);
         });
 
@@ -2097,7 +2206,6 @@ describe("crypto", () => {
             expect(verificationStatus.known).toBe(true);
             expect(verificationStatus.isVerified()).toBe(false);
             expect(verificationStatus.isCrossSigningVerified()).toBe(false);
-            expect(verificationStatus.wasCrossSigningVerified()).toBe(false);
             expect(verificationStatus.needsUserApproval).toBe(false);
         });
 
@@ -2109,7 +2217,6 @@ describe("crypto", () => {
             expect(verificationStatus.known).toBe(false);
             expect(verificationStatus.isVerified()).toBe(false);
             expect(verificationStatus.isCrossSigningVerified()).toBe(false);
-            expect(verificationStatus.wasCrossSigningVerified()).toBe(false);
             expect(verificationStatus.needsUserApproval).toBe(false);
         });
 
@@ -2142,31 +2249,8 @@ describe("crypto", () => {
                 expect(verificationStatus.known).toBe(true);
                 expect(verificationStatus.isVerified()).toBe(false);
                 expect(verificationStatus.isCrossSigningVerified()).toBe(false);
-                expect(verificationStatus.wasCrossSigningVerified()).toBe(false);
                 expect(verificationStatus.needsUserApproval).toBe(true);
             }
-
-            // Pinning the new identity should clear the needsUserApproval flag.
-            await aliceClient.getCrypto()!.pinCurrentUserIdentity(BOB_TEST_USER_ID);
-            {
-                const verificationStatus = await aliceClient.getCrypto()!.getUserVerificationStatus(BOB_TEST_USER_ID);
-                expect(verificationStatus.needsUserApproval).toBe(false);
-            }
-        });
-
-        describe("getUserCrossSigningKeys", () => {
-            it("returns null for unknown user", async () => {
-                const id = await aliceClient.getCrypto()!.getUserCrossSigningKeys("@unknown:xyz");
-                expect(id).toBe(null);
-            });
-
-            it("returns three keys for local user", async () => {
-                const id = await aliceClient.getCrypto()!.getUserCrossSigningKeys(TEST_USER_ID);
-
-                expect(id?.master_key).toEqual(SIGNED_CROSS_SIGNING_KEYS_DATA.master_keys![TEST_USER_ID]);
-                expect(id?.self_signing_key).toEqual(SIGNED_CROSS_SIGNING_KEYS_DATA.self_signing_keys![TEST_USER_ID]);
-                expect(id?.user_signing_key).toEqual(SIGNED_CROSS_SIGNING_KEYS_DATA.user_signing_keys![TEST_USER_ID]);
-            });
         });
     });
 
@@ -2356,7 +2440,7 @@ describe("crypto", () => {
             await startClientAndAwaitFirstSync();
             const devices = await aliceClient.getCrypto()!.getUserDeviceInfo(["@alice:localhost"]);
             expect(devices.get("@alice:localhost")!.keys()).toContain("DEVICE_ID");
-            await crypto.setDeviceVerified("@alice:localhost", "DEVICE_ID");
+            await setDeviceVerified(crypto, "@alice:localhost", "DEVICE_ID");
 
             expectAliceKeyClaim(getTestKeysClaimResponse("@alice:localhost"));
 
@@ -2399,7 +2483,7 @@ describe("crypto", () => {
             await startClientAndAwaitFirstSync();
             const devices = await aliceClient.getCrypto()!.getUserDeviceInfo(["@alice:localhost"]);
             expect(devices.get("@alice:localhost")!.keys()).toContain("DEVICE_ID");
-            await crypto.setDeviceVerified("@alice:localhost", "DEVICE_ID");
+            await setDeviceVerified(crypto, "@alice:localhost", "DEVICE_ID");
 
             expectAliceKeyClaim(getTestKeysClaimResponse("@alice:localhost"));
 

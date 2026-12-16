@@ -19,7 +19,8 @@ limitations under the License.
  */
 
 import "fake-indexeddb/auto";
-import { IndexedDBCryptoStore, LocalStorageCryptoStore, MemoryCryptoStore } from "../../../../src";
+import { IndexedDBCryptoStore, MemoryCryptoStore } from "../../../../src";
+import { LocalStorageCryptoStore } from "../../../../src/crypto/store/localStorage-crypto-store.ts";
 import { type CryptoStore, MigrationState, SESSION_BATCH_SIZE } from "../../../../src/crypto/store/base";
 
 describe.each([

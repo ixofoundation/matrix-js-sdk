@@ -20,7 +20,7 @@ limitations under the License.
 
 import { checkObjectHasKeys, deepCopy, encodeParams } from "../utils.ts";
 import { type TypedEventEmitter } from "../models/typed-event-emitter.ts";
-import { Method } from "./method.ts";
+import { type Method } from "./method.ts";
 import { ConnectionError, MatrixError, TokenRefreshError } from "./errors.ts";
 import {
     type BaseRequestOpts,
@@ -49,9 +49,7 @@ export class FetchHttpApi<O extends IHttpOpts> {
         }
         opts.useAuthorizationHeader = opts.useAuthorizationHeader ?? true;
 
-        // Token requests share this instance's abort controller, so that `abort()` aborts
-        // them along with any in-flight C-S API requests.
-        this.tokenManager = new TokenManager(opts, () => this.abortController.signal);
+        this.tokenManager = new TokenManager(opts);
     }
 
     public abort(): void {
@@ -59,60 +57,11 @@ export class FetchHttpApi<O extends IHttpOpts> {
         this.abortController = new AbortController();
     }
 
-    /**
-     * Attempt to revoke the current access and refresh tokens with the OAuth2 authorization server, e.g. as
-     * part of logging out an OAuth2-native session. Does nothing if `opts.oauth2ClientConfig` was not supplied.
-     * @throws when discovery of the auth server metadata, or revocation of either token, fails
-     */
-    public async revokeOAuthTokens(): Promise<void> {
-        return this.tokenManager.revokeTokens();
-    }
-
     public fetch(resource: URL | string, options?: RequestInit): ReturnType<typeof globalThis.fetch> {
         if (this.opts.fetchFn) {
             return this.opts.fetchFn(resource, options);
         }
         return globalThis.fetch(resource, options);
-    }
-
-    /**
-     * Sets the base URL for the identity server
-     * @param url - The new base url
-     */
-    public setIdBaseUrl(url?: string): void {
-        this.opts.idBaseUrl = url;
-    }
-
-    public idServerRequest<T extends object = Record<string, unknown>>(
-        method: Method,
-        path: string,
-        params: Record<string, string | string[]> | undefined,
-        prefix: string,
-        accessToken?: string,
-    ): Promise<T> {
-        if (!this.opts.idBaseUrl) {
-            throw new Error("No identity server base URL set");
-        }
-
-        let queryParams: QueryDict | undefined = undefined;
-        let body: Record<string, string | string[]> | undefined = undefined;
-        if (method === Method.Get) {
-            queryParams = params;
-        } else {
-            body = params;
-        }
-
-        const fullUri = this.getUrl(path, queryParams, prefix, this.opts.idBaseUrl);
-
-        const opts: IRequestOpts = {
-            json: true,
-            headers: {},
-        };
-        if (accessToken) {
-            opts.headers!.Authorization = `Bearer ${accessToken}`;
-        }
-
-        return this.requestOtherUrl(method, fullUri, body, opts);
     }
 
     /**

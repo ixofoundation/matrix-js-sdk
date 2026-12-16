@@ -16,10 +16,15 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// eslint-disable-next-line no-restricted-imports
-import { type EventEmitter } from "events";
-
 import { type ListenerMap, type TypedEventEmitter } from "./models/typed-event-emitter.ts";
+
+/** What a ReEmitter needs of an emitter. Any EventEmitter-like object fits, including Node's. */
+interface EventEmitter {
+    on(event: string, listener: (...args: any[]) => void): unknown;
+    off(event: string, listener: (...args: any[]) => void): unknown;
+    emit(event: string, ...args: any[]): boolean;
+    listenerCount(event: string): number;
+}
 
 export class ReEmitter {
     public constructor(private readonly target: EventEmitter) {}

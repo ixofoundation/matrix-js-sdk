@@ -1,3 +1,6 @@
+> **IXO fork.** This is `ixofoundation/matrix-js-sdk`, a slimmed copy of matrix-js-sdk v45.2.0 for the IXO Portal
+> and the Yo wallet only. Much of the public API is removed. Read [IXO-FORK.md](IXO-FORK.md) first.
+
 [![npm](https://img.shields.io/npm/v/matrix-js-sdk)](https://www.npmjs.com/package/matrix-js-sdk)
 ![Tests](https://github.com/matrix-org/matrix-js-sdk/actions/workflows/tests.yml/badge.svg)
 ![Static Analysis](https://github.com/matrix-org/matrix-js-sdk/actions/workflows/static_analysis.yml/badge.svg)

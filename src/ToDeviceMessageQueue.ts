@@ -16,7 +16,8 @@ limitations under the License.
 
 import { ToDeviceMessageId } from "./@types/event.ts";
 import { type Logger } from "./logger.ts";
-import { type MatrixClient, ClientEvent } from "./client.ts";
+import { type MatrixClient } from "./client.ts";
+import { ClientEvent } from "./client-constants.ts";
 import { type MatrixError } from "./http-api/index.ts";
 import {
     type IndexedToDeviceBatch,
@@ -25,7 +26,7 @@ import {
     type ToDevicePayload,
 } from "./models/ToDeviceMessage.ts";
 import { MatrixScheduler } from "./scheduler.ts";
-import { SyncState } from "./sync.ts";
+import { SyncState } from "./sync-constants.ts";
 import { MapWithDefault } from "./utils.ts";
 
 const MAX_BATCH_SIZE = 20;

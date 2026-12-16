@@ -48,7 +48,6 @@ describe("device-converter", () => {
             expect(device.deviceId).toBe(deviceId);
             expect(device.userId).toBe(userId);
             expect(device.verified).toBe(DeviceVerification.Unverified);
-            expect(device.getIdentityKey()).toBe(keys[`curve25519:${deviceId}`]);
             expect(device.getFingerprint()).toBe(keys[`ed25519:${deviceId}`]);
             expect(device.displayName).toBe(displayName);
         });

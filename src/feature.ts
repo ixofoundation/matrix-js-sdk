@@ -40,13 +40,14 @@ type FeatureSupportCondition = {
     matrixVersion?: string;
 };
 
+// IXO fork: features whose Matrix version every IXO homeserver advertises (Synapse 1.140: v1.1 to v1.12; Synapse
+// 1.165: v1.1 to v1.17) no longer fall back to unstable MSC prefixes. LoginTokenRequest and RelationBasedRedactions
+// have no stable version and keep their prefixes.
 const featureSupportResolver: Record<string, FeatureSupportCondition> = {
     [Feature.Thread]: {
-        unstablePrefixes: ["org.matrix.msc3440"],
         matrixVersion: "v1.3",
     },
     [Feature.ThreadUnreadNotifications]: {
-        unstablePrefixes: ["org.matrix.msc3771", "org.matrix.msc3773"],
         matrixVersion: "v1.4",
     },
     [Feature.LoginTokenRequest]: {
@@ -56,11 +57,9 @@ const featureSupportResolver: Record<string, FeatureSupportCondition> = {
         unstablePrefixes: ["org.matrix.msc3912"],
     },
     [Feature.RelationsRecursion]: {
-        unstablePrefixes: ["org.matrix.msc3981"],
         matrixVersion: "v1.10",
     },
     [Feature.IntentionalMentions]: {
-        unstablePrefixes: ["org.matrix.msc3952_intentional_mentions"],
         matrixVersion: "v1.7",
     },
 };

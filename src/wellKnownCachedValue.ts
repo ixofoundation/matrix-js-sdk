@@ -15,7 +15,8 @@ limitations under the License.
 */
 
 import { PollingCachedValue } from "./pollingCachedValue.ts";
-import { ClientEvent, type IClientWellKnown, type MatrixClient } from "./client.ts";
+import { type IClientWellKnown, type MatrixClient } from "./client.ts";
+import { ClientEvent } from "./client-constants.ts";
 import { type Logger } from "./logger.ts";
 import { AutoDiscovery } from "./autodiscovery.ts";
 

@@ -14,27 +14,34 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-import { type MatrixClient, PendingEventOrdering } from "../client.ts";
+import { type MatrixClient } from "../client.ts";
+import { PendingEventOrdering } from "../client-constants.ts";
 import { TypedReEmitter } from "../ReEmitter.ts";
 import { RelationType } from "../@types/event.ts";
-import { type IThreadBundledRelationship, MatrixEvent, MatrixEventEvent } from "./event.ts";
-import { Direction, EventTimeline } from "./event-timeline.ts";
+import { type IThreadBundledRelationship, MatrixEvent } from "./event.ts";
+import { MatrixEventEvent } from "./event-constants.ts";
+import { EventTimeline } from "./event-timeline.ts";
+import { Direction } from "./event-timeline-constants.ts";
 import { EventTimelineSet, type EventTimelineSetHandlerMap } from "./event-timeline-set.ts";
-import { type NotificationCountType, type Room, RoomEvent } from "./room.ts";
+import { type Room } from "./room.ts";
+import { type NotificationCountType, RoomEvent } from "./room-constants.ts";
 import { type RoomState } from "./room-state.ts";
-import { ServerControlledNamespacedValue } from "../NamespacedValue.ts";
 import { logger } from "../logger.ts";
 import { ReadReceipt } from "./read-receipt.ts";
 import { type CachedReceiptStructure, type Receipt, ReceiptType } from "../@types/read_receipts.ts";
 import { Feature, ServerSupport } from "../feature.ts";
-
-export enum ThreadEvent {
-    New = "Thread.new",
-    Update = "Thread.update",
-    NewReply = "Thread.newReply",
-    ViewThread = "Thread.viewThread",
-    Delete = "Thread.delete",
-}
+import {
+    FILTER_RELATED_BY_REL_TYPES,
+    FILTER_RELATED_BY_SENDERS,
+    THREAD_RELATION_TYPE,
+    ThreadEvent,
+} from "./thread-constants.ts";
+export {
+    FILTER_RELATED_BY_REL_TYPES,
+    FILTER_RELATED_BY_SENDERS,
+    THREAD_RELATION_TYPE,
+    ThreadEvent,
+} from "./thread-constants.ts";
 
 export type ThreadEmittedEvents = Exclude<ThreadEvent, ThreadEvent.New> | RoomEvent.Timeline | RoomEvent.TimelineReset;
 
@@ -982,16 +989,6 @@ export class Thread extends ReadReceipt<ThreadEmittedEvents, ThreadEventHandlerM
 function isAnEncryptedThreadMessage(event: MatrixEvent): boolean {
     return event.isEncrypted() && (event.isRelation(THREAD_RELATION_TYPE.name) || event.isThreadRoot);
 }
-
-export const FILTER_RELATED_BY_SENDERS = new ServerControlledNamespacedValue(
-    "related_by_senders",
-    "io.element.relation_senders",
-);
-export const FILTER_RELATED_BY_REL_TYPES = new ServerControlledNamespacedValue(
-    "related_by_rel_types",
-    "io.element.relation_types",
-);
-export const THREAD_RELATION_TYPE = new ServerControlledNamespacedValue("m.thread", "io.element.thread");
 
 export enum ThreadFilterType {
     My,

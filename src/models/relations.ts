@@ -14,19 +14,16 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-import { EventStatus, type IAggregatedRelation, type MatrixEvent, MatrixEventEvent } from "./event.ts";
+import { EventStatus, type IAggregatedRelation, type MatrixEvent } from "./event.ts";
+import { MatrixEventEvent } from "./event-constants.ts";
 import { logger } from "../logger.ts";
 import { RelationType } from "../@types/event.ts";
 import { TypedEventEmitter } from "./typed-event-emitter.ts";
 import { type MatrixClient } from "../client.ts";
 import { Room } from "./room.ts";
 import { type CryptoBackend } from "../common-crypto/CryptoBackend.ts";
-
-export enum RelationsEvent {
-    Add = "Relations.add",
-    Remove = "Relations.remove",
-    Redaction = "Relations.redaction",
-}
+import { RelationsEvent } from "./relations-constants.ts";
+export { RelationsEvent } from "./relations-constants.ts";
 
 export type EventHandlerMap = {
     [RelationsEvent.Add]: (event: MatrixEvent) => void;
@@ -267,23 +264,6 @@ export class Relations extends TypedEventEmitter<RelationsEvent, EventHandlerMap
         }
 
         return this.sortedAnnotationsByKey;
-    }
-
-    /**
-     * Get all events in this collection grouped by sender.
-     *
-     * This is currently only supported for the annotation relation type.
-     *
-     * An object with each relation sender as a key and the matching Set of
-     * events for that sender as a value.
-     */
-    public getAnnotationsBySender(): Record<string, Set<MatrixEvent>> | null {
-        if (this.relationType !== RelationType.Annotation) {
-            // Other relation types are not grouped currently.
-            return null;
-        }
-
-        return this.annotationsBySender;
     }
 
     /**

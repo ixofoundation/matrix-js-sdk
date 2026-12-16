@@ -14,44 +14,26 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-import { type Mock } from "vitest";
-
-import { EventTimeline, EventType, KnownMembership, MatrixClient, type Room } from "../../../src";
-import {
-    type CallMembership,
-    type JoinSessionConfig,
-    MatrixRTCSession,
-    MatrixRTCSessionEvent,
-    MembershipManagerEvent,
-    Status,
-} from "../../../src/matrixrtc";
+import { EventTimeline, EventType, KnownMembership, MatrixClient } from "../../../src";
+import { type CallMembership, MatrixRTCSession, MatrixRTCSessionEvent } from "../../../src/matrixrtc";
 import {
     makeMockRoom,
     type MembershipData,
     mockRoomState,
     mockRTCEvent,
     mockSlotEvent,
-    owmMemberIdentity,
     rtcMembershipTemplate,
     sessionMembershipTemplate,
 } from "./mocks";
 import { RoomStickyEventsEvent, type StickyMatrixEvent } from "../../../src/models/room-sticky-events.ts";
 import { RoomStateEvent } from "../../../src/models/room-state.ts";
-import {
-    RTC_SLOT_ENCRYPTION_PER_MEMBER,
-    type RtcSlotEncryptionContent,
-    type RtcSlotEventContent,
-} from "../../../src/matrixrtc/types.ts";
-import { StickyEventMembershipManager } from "../../../src/matrixrtc/MembershipManager.ts";
+import { type RtcSlotEventContent } from "../../../src/matrixrtc/types.ts";
 import { flushPromises } from "../../test-utils/flushPromises.ts";
-import { UnsupportedStickyEventsEndpointError } from "../../../src/errors.ts";
 import {
     computeRtcIdentityRaw,
     type RtcMembershipData,
     type SessionMembershipData,
 } from "../../../src/matrixrtc/membershipData/index.ts";
-
-const mockFocus = { type: "mock" };
 
 const callSession = { id: "ROOM", application: "m.call" };
 
@@ -173,7 +155,6 @@ describe("MatrixRTCSession", () => {
                 expect(sess?.memberships.length).toEqual(1);
                 expect(sess?.memberships[0].slotDescription.id).toEqual("ROOM");
                 expect(sess?.memberships[0].scope).toEqual(testConfig.testCreateSticky ? undefined : "m.room");
-                expect(sess?.memberships[0].applicationData).toEqual({ type: "m.call" });
                 expect(sess?.memberships[0].deviceId).toEqual("AAAAAAA");
                 expect(sess?.memberships[0].isExpired()).toEqual(false);
                 expect(sess?.slotDescription.id).toEqual("ROOM");
@@ -450,7 +431,6 @@ describe("MatrixRTCSession", () => {
             expect(sess?.memberships.length).toEqual(1);
             expect(sess?.memberships[0].slotDescription.id).toEqual("ROOM");
             expect(sess?.memberships[0].scope).toEqual(undefined);
-            expect(sess?.memberships[0].applicationData).toEqual({ type: "m.call" });
             expect(sess?.memberships[0].deviceId).toEqual("AAAAAAA");
             expect(sess?.memberships[0].isExpired()).toEqual(false);
             expect(sess?.slotDescription.id).toEqual("ROOM");
@@ -568,7 +548,6 @@ describe("MatrixRTCSession", () => {
             expect(memberships[0].sender).toEqual(stickyUserId);
             expect(memberships[0].slotDescription.id).toEqual("ROOM");
             expect(memberships[0].scope).toEqual(undefined);
-            expect(memberships[0].applicationData).toEqual({ type: "m.call" });
             expect(memberships[0].deviceId).toEqual("AAAAAAA");
             expect(memberships[0].isExpired()).toEqual(false);
 
@@ -608,383 +587,6 @@ describe("MatrixRTCSession", () => {
             mockRoom.emit(RoomStickyEventsEvent.Update, [stickyEv], [], []);
             await membershipRecalculated;
             expect(sess.memberships.length).toEqual(2);
-        });
-    });
-
-    describe("getConsensusIntent", () => {
-        it.each([
-            [undefined, undefined, undefined],
-            ["audio", undefined, "m.audio"],
-            ["m.audio", undefined, "m.audio"],
-            ["audio", "m.audio", "m.audio"],
-            ["m.video", "video", "m.video"],
-            ["audio", "video", undefined],
-            ["m.audio", "m.video", undefined],
-            ["custom", "custom", "custom"],
-        ])("gets correct consensus for %s + %s = %s (%s)", async (intentA, intentB, stable) => {
-            vi.useFakeTimers();
-            vi.setSystemTime(4000);
-            const mockRoom = makeMockRoom([
-                Object.assign({}, sessionMembershipTemplate, { "m.call.intent": intentA }),
-                Object.assign({}, sessionMembershipTemplate, { "m.call.intent": intentB }),
-            ]);
-
-            sess = MatrixRTCSession.sessionForSlot(client, mockRoom, callSession);
-            await sess.initialMembershipCalculated;
-            expect(sess.getConsensusIntent()).toEqual(stable);
-            vi.useRealTimers();
-        });
-    });
-
-    describe("joining", () => {
-        let mockRoom: Room;
-        let sendEventMock: Mock;
-        let sendStickyEventMock: Mock;
-        let sendStateEventMock: Mock;
-
-        let sentStateEvent: Promise<void>;
-        beforeEach(async () => {
-            sentStateEvent = new Promise((resolve) => {
-                // Has to return a promise with an event id: the membership manager awaits it, and
-                // shuts itself down with an unrecoverable error if the send does not resolve.
-                sendStateEventMock = vi.fn(() => {
-                    resolve();
-                    return Promise.resolve({ event_id: "$own-membership-event" });
-                });
-            });
-            sendEventMock = vi.fn().mockResolvedValue(undefined);
-            sendStickyEventMock = vi.fn().mockResolvedValue(undefined);
-            client.sendStateEvent = sendStateEventMock;
-            client.sendEvent = sendEventMock;
-            client._unstable_sendStickyEvent = sendStickyEventMock;
-
-            // These all have to resolve: the membership manager chains off them, and treats a
-            // failure as unrecoverable, shutting down and no longer tracking our own membership.
-            client._unstable_sendDelayedStateEvent = vi.fn().mockResolvedValue({ delay_id: "$delay-id" });
-            client._unstable_updateDelayedEvent = vi.fn().mockResolvedValue(undefined);
-            client._unstable_cancelScheduledDelayedEvent = vi.fn().mockResolvedValue(undefined);
-            client._unstable_restartScheduledDelayedEvent = vi.fn().mockResolvedValue(undefined);
-            client._unstable_sendScheduledDelayedEvent = vi.fn().mockResolvedValue(undefined);
-
-            mockRoom = makeMockRoom([]);
-            sess = MatrixRTCSession.sessionForSlot(client, mockRoom, callSession);
-            await sess.initialMembershipCalculated;
-        });
-
-        afterEach(async () => {
-            const wasJoined = sess!.isJoined();
-            // stop the timers
-            const left = await sess!.leave();
-            if (left !== wasJoined) {
-                throw new Error(`Unexpected leave result: wanted ${wasJoined}, got ${left}`);
-            }
-        });
-
-        /**
-         * Joins the session as its first member, which makes it send a call notification.
-         * @returns The event ID of our own membership, which the notification references.
-         */
-        async function joinAsFirstMember(
-            joinConfig: JoinSessionConfig,
-            ownMembership: Partial<SessionMembershipData> = {},
-        ): Promise<string> {
-            sess!.join(owmMemberIdentity, [mockFocus], joinConfig);
-            await Promise.race([sentStateEvent, new Promise((resolve) => setTimeout(resolve, 5000))]);
-            mockRoomState(mockRoom, [{ ...sessionMembershipTemplate, user_id: client.getUserId()!, ...ownMembership }]);
-            await sess!.ensureRecalculateSessionMembers();
-            return sess!.memberships[0].eventId;
-        }
-
-        it("starts un-joined", () => {
-            expect(sess!.isJoined()).toEqual(false);
-        });
-
-        it("shows joined once join is called", () => {
-            sess!.join(owmMemberIdentity, [mockFocus]);
-            expect(sess!.isJoined()).toEqual(true);
-        });
-
-        it("uses the sticky events membership manager implementation", () => {
-            sess!.join(owmMemberIdentity, [mockFocus], { unstableSendStickyEvents: true });
-            expect(sess!.isJoined()).toEqual(true);
-            expect(sess!["membershipManager"] instanceof StickyEventMembershipManager).toEqual(true);
-        });
-
-        it("publishes application data in the membership, and updates it once joined", async () => {
-            await expect(sess!.updateApplicationData({ "org.example.key": 1 })).rejects.toThrow("Not connected yet");
-            // The manager needs a real response to stay alive for the update
-            const sent = new Promise<void>((resolve) =>
-                sendStateEventMock.mockImplementation(() => {
-                    resolve();
-                    return Promise.resolve({ event_id: "$membership" });
-                }),
-            );
-            sess!.join(owmMemberIdentity, [mockFocus], {
-                applicationData: { "org.example.key": 1 },
-            });
-            await sent;
-            expect((sendStateEventMock.mock.calls[0][2] as Record<string, unknown>)["org.example.key"]).toBe(1);
-            mockRoomState(mockRoom, [
-                { ...sessionMembershipTemplate, "user_id": client.getUserId()!, "org.example.key": 1 } as any,
-            ]);
-            await sess!.ensureRecalculateSessionMembers();
-            expect(sess!.memberships[0].applicationData["org.example.key"]).toBe(1);
-
-            await sess!.updateApplicationData({ "org.example.key": 2 });
-            expect(sendStateEventMock).toHaveBeenCalledTimes(2);
-            expect((sendStateEventMock.mock.calls[1][2] as Record<string, unknown>)["org.example.key"]).toBe(2);
-        });
-
-        it("publishes the call capabilities in the membership and reads them back", async () => {
-            await joinAsFirstMember(
-                { callCapabilities: ["m.render_audio", "m.render_video"] },
-                { capabilities: ["m.render_audio", "m.render_video"] },
-            );
-            expect((sendStateEventMock.mock.calls[0][2] as SessionMembershipData).capabilities).toStrictEqual([
-                "m.render_audio",
-                "m.render_video",
-            ]);
-            expect(sess!.memberships[0].callCapabilities).toStrictEqual(["m.render_audio", "m.render_video"]);
-        });
-
-        it("sends a notification when starting a call and emit DidSendCallNotification", async () => {
-            // Ensure the send returns an event ID so the DidSendCallNotification payload includes it
-            sendStickyEventMock.mockResolvedValueOnce({ event_id: "new-evt" });
-            const didSendEventFn = vi.fn();
-            sess!.once(MatrixRTCSessionEvent.DidSendCallNotification, didSendEventFn);
-            // Create an additional listener to create a promise that resolves after the emission.
-            const didSendNotification = new Promise((resolve) => {
-                sess!.once(MatrixRTCSessionEvent.DidSendCallNotification, resolve);
-            });
-
-            const ownMembershipId = await joinAsFirstMember({ notificationType: "ring" });
-
-            expect(sendStickyEventMock).toHaveBeenCalledWith(
-                mockRoom!.roomId,
-                110_000,
-                null,
-                EventType.RTCNotification,
-                {
-                    "slot_id": "m.call#ROOM",
-                    "msc4354_sticky_key": "m.call#ROOM",
-                    "m.mentions": { user_ids: [], room: true },
-                    "notification_type": "ring",
-                    "m.relates_to": {
-                        event_id: ownMembershipId,
-                        rel_type: "m.reference",
-                    },
-                    "lifetime": 90000,
-                    "sender_ts": expect.any(Number),
-                },
-            );
-
-            await didSendNotification;
-            // And ensure we emitted the DidSendCallNotification event with both payloads
-            expect(didSendEventFn).toHaveBeenCalledWith({
-                "event_id": "new-evt",
-                "slot_id": "m.call#ROOM",
-                "msc4354_sticky_key": "m.call#ROOM",
-                "lifetime": 90000,
-                "m.mentions": { room: true, user_ids: [] },
-                "m.relates_to": {
-                    event_id: ownMembershipId,
-                    rel_type: "m.reference",
-                },
-                "notification_type": "ring",
-                "sender_ts": expect.any(Number),
-            });
-        });
-
-        it("falls back to a regular event when the server doesn't support sticky events", async () => {
-            sendStickyEventMock.mockRejectedValueOnce(
-                new UnsupportedStickyEventsEndpointError("nope", "sendStickyEvent"),
-            );
-            sendEventMock.mockResolvedValueOnce({ event_id: "regular-evt" });
-            const didSendNotification = new Promise((resolve) => {
-                sess!.once(MatrixRTCSessionEvent.DidSendCallNotification, resolve);
-            });
-
-            const ownMembershipId = await joinAsFirstMember({
-                notificationType: "ring",
-                notificationLifetimeMs: 30_000,
-            });
-            await didSendNotification;
-
-            const expectedContent = {
-                "slot_id": "m.call#ROOM",
-                "msc4354_sticky_key": "m.call#ROOM",
-                "m.mentions": { user_ids: [], room: true },
-                "notification_type": "ring",
-                "m.relates_to": {
-                    event_id: ownMembershipId,
-                    rel_type: "m.reference",
-                },
-                "lifetime": 30_000,
-                "sender_ts": expect.any(Number),
-            };
-            // The sticky duration exceeds the lifetime, to absorb clock skew between sender and server.
-            expect(sendStickyEventMock).toHaveBeenCalledWith(
-                mockRoom!.roomId,
-                50_000,
-                null,
-                EventType.RTCNotification,
-                expectedContent,
-            );
-            expect(sendEventMock).toHaveBeenCalledWith(mockRoom!.roomId, EventType.RTCNotification, expectedContent);
-        });
-
-        it("does not fall back when sending the sticky notification fails for another reason", async () => {
-            const error = new Error("network go boom");
-            sendStickyEventMock.mockRejectedValueOnce(error);
-            const errorLogSpy = vi.spyOn(console, "error");
-
-            await joinAsFirstMember({ notificationType: "ring" });
-            await flushPromises();
-
-            expect(sendEventMock).not.toHaveBeenCalled();
-            const loggedFailure = errorLogSpy.mock.calls.some(
-                (call) => call.includes("Failed to send call notification") && call.includes(error),
-            );
-            expect(loggedFailure).toBe(true);
-        });
-
-        it("logs an error when sending the notification fails", async () => {
-            const error = new Error("no notifications for you");
-            sendStickyEventMock.mockRejectedValueOnce(
-                new UnsupportedStickyEventsEndpointError("nope", "sendStickyEvent"),
-            );
-            sendEventMock.mockRejectedValueOnce(error);
-            const errorLogSpy = vi.spyOn(console, "error");
-
-            await joinAsFirstMember({ notificationType: "ring" });
-            await flushPromises();
-
-            const loggedFailure = errorLogSpy.mock.calls.some(
-                (call) => call.includes("Failed to send call notification") && call.includes(error),
-            );
-            expect(loggedFailure).toBe(true);
-        });
-
-        it("sends a notification with a intent when starting a call and emits DidSendCallNotification", async () => {
-            // Simulate a join, including the update to the room state
-            // Ensure sendEvent returns event IDs so the DidSendCallNotification payload includes them
-            sendStickyEventMock.mockResolvedValueOnce({ event_id: "new-evt" });
-            const didSendEventFn = vi.fn();
-            sess!.once(MatrixRTCSessionEvent.DidSendCallNotification, didSendEventFn);
-            // Create an additional listener to create a promise that resolves after the emission.
-            const didSendNotification = new Promise((resolve) => {
-                sess!.once(MatrixRTCSessionEvent.DidSendCallNotification, resolve);
-            });
-
-            const ownMembershipEventId = await joinAsFirstMember(
-                { notificationType: "ring", callIntent: "audio" },
-                // This is what triggers the intent type on the notification event.
-                { "m.call.intent": "audio" },
-            );
-            expect(sess!.getConsensusIntent()).toEqual("m.audio");
-
-            expect(sendStickyEventMock).toHaveBeenCalledWith(
-                mockRoom!.roomId,
-                110_000,
-                null,
-                EventType.RTCNotification,
-                {
-                    "slot_id": "m.call#ROOM",
-                    "msc4354_sticky_key": "m.call#ROOM",
-                    "m.mentions": { user_ids: [], room: true },
-                    "notification_type": "ring",
-                    "m.call.intent": "audio",
-                    "m.relates_to": {
-                        event_id: ownMembershipEventId,
-                        rel_type: "m.reference",
-                    },
-                    "lifetime": 90000,
-                    "sender_ts": expect.any(Number),
-                },
-            );
-
-            await didSendNotification;
-            // And ensure we emitted the DidSendCallNotification event with both payloads
-            expect(didSendEventFn).toHaveBeenCalledWith({
-                "event_id": "new-evt",
-                "slot_id": "m.call#ROOM",
-                "msc4354_sticky_key": "m.call#ROOM",
-                "lifetime": 90000,
-                "m.mentions": { room: true, user_ids: [] },
-                "m.relates_to": {
-                    event_id: expect.any(String),
-                    rel_type: "m.reference",
-                },
-                "notification_type": "ring",
-                "m.call.intent": "audio",
-                "sender_ts": expect.any(Number),
-            });
-        });
-
-        it("writes the legacy intent value to the notification for an MSC4196 intent", async () => {
-            sendStickyEventMock.mockResolvedValueOnce({ event_id: "new-evt" });
-            const didSendNotification = new Promise((resolve) => {
-                sess!.once(MatrixRTCSessionEvent.DidSendCallNotification, resolve);
-            });
-
-            await joinAsFirstMember(
-                { notificationType: "ring", callIntent: "m.video" },
-                // Our own membership is read back from the (legacy) state event
-                { "m.call.intent": "video" },
-            );
-            expect(sess!.getConsensusIntent()).toEqual("m.video");
-
-            expect(sendStickyEventMock).toHaveBeenCalledWith(
-                mockRoom!.roomId,
-                110_000,
-                null,
-                EventType.RTCNotification,
-                expect.objectContaining({ "m.call.intent": "video" }),
-            );
-            await didSendNotification;
-        });
-
-        it("doesn't send a notification when joining an existing call", async () => {
-            // Add another member to the call so that it is considered an existing call
-            mockRoomState(mockRoom, [sessionMembershipTemplate]);
-            await sess!.ensureRecalculateSessionMembers();
-
-            // Simulate a join, including the update to the room state
-            sess!.join(owmMemberIdentity, [mockFocus], { notificationType: "ring" });
-            await Promise.race([sentStateEvent, new Promise((resolve) => setTimeout(resolve, 5000))]);
-            mockRoomState(mockRoom, [
-                sessionMembershipTemplate,
-                { ...sessionMembershipTemplate, user_id: client.getUserId()! },
-            ]);
-            await sess!.ensureRecalculateSessionMembers();
-
-            // check we send out join event
-            expect(client.sendStateEvent).toHaveBeenCalled();
-            // but no notification event
-            expect(client.sendEvent).not.toHaveBeenCalled();
-        });
-
-        it("doesn't send a notification when someone else starts the call faster than us", async () => {
-            // Simulate a join, including the update to the room state
-            sess!.join(owmMemberIdentity, [mockFocus], { notificationType: "ring" });
-            await Promise.race([sentStateEvent, new Promise((resolve) => setTimeout(resolve, 5000))]);
-            // But this time we want to simulate a race condition in which we receive a state event
-            // from someone else, starting the call before our own state event has been sent
-            mockRoomState(mockRoom, [sessionMembershipTemplate]);
-            await sess!.ensureRecalculateSessionMembers();
-            mockRoomState(mockRoom, [
-                sessionMembershipTemplate,
-                { ...sessionMembershipTemplate, user_id: client.getUserId()! },
-            ]);
-            await sess!.ensureRecalculateSessionMembers();
-
-            // check we send out join event
-            expect(client.sendStateEvent).toHaveBeenCalled();
-            // but no notification event
-            //
-            //  We assume that the responsibility to send a notification, if any, lies with the other
-            // participant that won the race
-            expect(client.sendEvent).not.toHaveBeenCalled();
         });
     });
 
@@ -1095,105 +697,6 @@ describe("MatrixRTCSession", () => {
         });
     });
 
-    describe("key management", () => {
-        // Then encryption manager is tested separately, here we just test the integration
-        it("provides encryption keys for memberships", async () => {
-            client.encryptAndSendToDevice = vi.fn().mockResolvedValue(undefined);
-            const mockRoom = makeMockRoom([
-                {
-                    ...sessionMembershipTemplate,
-                    user_id: "@bob:user.example",
-                    device_id: "BBBBBB",
-                },
-                {
-                    ...sessionMembershipTemplate,
-                    user_id: client.getUserId()!,
-                    device_id: client.getDeviceId()!,
-                },
-            ]);
-            const sess = MatrixRTCSession.sessionForSlot(client, mockRoom, callSession);
-            sess.join(owmMemberIdentity, [{ type: "livekit", livekit_service_url: "https://test.org" }]);
-            await flushPromises();
-
-            expect(client.encryptAndSendToDevice).toHaveBeenCalledTimes(1);
-            expect(client.encryptAndSendToDevice).toHaveBeenCalledWith(
-                "io.element.call.encryption_keys",
-                [{ userId: "@bob:user.example", deviceId: "BBBBBB" }],
-                expect.anything(),
-            );
-            expect(sess.statistics.counters.roomEventEncryptionKeysSent).toEqual(1);
-
-            await sess.leave();
-        });
-
-        it("reports and emits when the key rotation participant limit is reached", async () => {
-            client.encryptAndSendToDevice = vi.fn().mockResolvedValue(undefined);
-            const ownMembership = {
-                ...sessionMembershipTemplate,
-                user_id: client.getUserId()!,
-                device_id: client.getDeviceId()!,
-            };
-            const bob = { ...sessionMembershipTemplate, user_id: "@bob:user.example", device_id: "BBBBBB" };
-            const carl = { ...sessionMembershipTemplate, user_id: "@carl:user.example", device_id: "CCCCCC" };
-
-            const mockRoom = makeMockRoom([ownMembership, bob]);
-            const sess = MatrixRTCSession.sessionForSlot(client, mockRoom, callSession);
-            sess.join(owmMemberIdentity, [mockFocus], {
-                manageMediaKeys: true,
-                keyRotationParticipantLimit: 3,
-            });
-            await flushPromises();
-
-            const onKeyRotationSuppressedChanged = vi.fn();
-            sess.on(MatrixRTCSessionEvent.KeyRotationSuppressedChanged, onKeyRotationSuppressedChanged);
-
-            expect(sess.isKeyRotationSuppressed).toBe(false);
-
-            // A third participant takes us to the limit
-            mockRoomState(mockRoom, [ownMembership, bob, carl]);
-            await sess.ensureRecalculateSessionMembers();
-
-            expect(sess.isKeyRotationSuppressed).toBe(true);
-            expect(onKeyRotationSuppressedChanged).toHaveBeenCalledExactlyOnceWith(true);
-
-            // Back below the limit
-            mockRoomState(mockRoom, [ownMembership, bob]);
-            await sess.ensureRecalculateSessionMembers();
-
-            expect(sess.isKeyRotationSuppressed).toBe(false);
-            expect(onKeyRotationSuppressedChanged).toHaveBeenLastCalledWith(false);
-            expect(onKeyRotationSuppressedChanged).toHaveBeenCalledTimes(2);
-
-            await sess.leave();
-        });
-    });
-
-    describe("read status", () => {
-        it("returns the correct probablyLeft status", () => {
-            const mockRoom = makeMockRoom([sessionMembershipTemplate]);
-            sess = MatrixRTCSession.sessionForSlot(client, mockRoom, callSession);
-            expect(sess.probablyLeft).toBe(undefined);
-
-            sess.join(owmMemberIdentity, [mockFocus], { manageMediaKeys: true });
-            expect(sess.probablyLeft).toBe(false);
-
-            // Simulate the membership manager believing the user has left
-            const accessPrivateFieldsSession = sess as unknown as {
-                membershipManager: { state: { probablyLeft: boolean } };
-            };
-            accessPrivateFieldsSession.membershipManager.state.probablyLeft = true;
-            expect(sess.probablyLeft).toBe(true);
-        });
-
-        it("returns membershipStatus once joinRTCSession got called", () => {
-            const mockRoom = makeMockRoom([rtcMembershipTemplate]);
-            sess = MatrixRTCSession.sessionForSlot(client, mockRoom, callSession);
-            expect(sess.membershipStatus).toBe(undefined);
-
-            sess.join(owmMemberIdentity, [mockFocus], { manageMediaKeys: true });
-            expect(sess.membershipStatus).toBe(Status.Connecting);
-        });
-    });
     describe("slots", () => {
         const openSlotContent: RtcSlotEventContent = { status: "open", application: { type: "m.call" } };
         const closedSlotContent: RtcSlotEventContent = { status: "closed" };
@@ -1207,7 +710,6 @@ describe("MatrixRTCSession", () => {
             sess = MatrixRTCSession.sessionForSlot(client, mockRoom, callSession);
             await sess.initialMembershipCalculated;
 
-            expect(sess.getRtcSlot()).toBeUndefined();
             expect(sess.isSlotClosed()).toBeUndefined();
             expect(sess.isSlotOpen()).toBeUndefined();
         });
@@ -1218,7 +720,6 @@ describe("MatrixRTCSession", () => {
             sess = MatrixRTCSession.sessionForSlot(client, mockRoom, callSession);
             mockRoomState(mockRoom, [], slotEvent);
 
-            expect(sess.getRtcSlot()).toEqual(openSlotContent);
             expect(sess.isSlotClosed()).toBe(false);
             expect(sess.isSlotOpen()).toBe(true);
         });
@@ -1229,7 +730,6 @@ describe("MatrixRTCSession", () => {
             sess = MatrixRTCSession.sessionForSlot(client, mockRoom, callSession);
             mockRoomState(mockRoom, [], slotEvent);
 
-            expect(sess.getRtcSlot()).toEqual(closedSlotContent);
             expect(sess.isSlotClosed()).toBe(true);
             expect(sess.isSlotOpen()).toBe(false);
         });
@@ -1240,7 +740,6 @@ describe("MatrixRTCSession", () => {
             sess = MatrixRTCSession.sessionForSlot(client, mockRoom, callSession);
             mockRoomState(mockRoom, [], slotEvent);
 
-            expect(sess.getRtcSlot()).toEqual(closedSlotContentWithApplication);
             expect(sess.isSlotClosed()).toBe(true);
             expect(sess.isSlotOpen()).toBe(false);
         });
@@ -1358,245 +857,8 @@ describe("MatrixRTCSession", () => {
             expect(sess.memberships).toHaveLength(0);
             expect(sess.isSlotClosed()).toBe(true);
         });
-
-        describe("ensureRtcSlotOpen", () => {
-            const perMemberEncryption: RtcSlotEncryptionContent = { type: RTC_SLOT_ENCRYPTION_PER_MEMBER };
-            let mockRoom: Room;
-
-            beforeEach(() => {
-                client.sendStateEvent = vi.fn().mockResolvedValue({ event_id: "success" });
-                mockRoom = makeMockRoom([], false);
-                sess = MatrixRTCSession.sessionForSlot(client, mockRoom, callSession);
-            });
-
-            it("creates the slot from the slot description when no slot event exists", async () => {
-                await sess!.ensureRtcSlotOpen();
-
-                expect(client.sendStateEvent).toHaveBeenCalledWith(
-                    mockRoom.roomId,
-                    EventType.RTCSlot,
-                    { status: "open", application: { type: "m.call" } },
-                    "m.call#ROOM",
-                );
-            });
-
-            it("declares the given encryption when creating the slot", async () => {
-                await sess!.ensureRtcSlotOpen({ encryption: perMemberEncryption });
-
-                expect(client.sendStateEvent).toHaveBeenCalledWith(
-                    mockRoom.roomId,
-                    EventType.RTCSlot,
-                    { status: "open", application: { type: "m.call" }, encryption: perMemberEncryption },
-                    "m.call#ROOM",
-                );
-            });
-
-            it("reopens a closed slot, rewriting application from the slot description", async () => {
-                const existingContent: RtcSlotEventContent = {
-                    status: "closed",
-                    application: { type: "m.call", foo: "bar" },
-                };
-                mockRoomState(mockRoom, [], mockSlotEvent(callSession, existingContent, mockRoom.roomId));
-
-                await sess!.ensureRtcSlotOpen();
-
-                expect(client.sendStateEvent).toHaveBeenCalledWith(
-                    mockRoom.roomId,
-                    EventType.RTCSlot,
-                    { status: "open", application: { type: "m.call" } },
-                    "m.call#ROOM",
-                );
-            });
-
-            it("adds encryption when reopening a closed slot that had none", async () => {
-                mockRoomState(
-                    mockRoom,
-                    [],
-                    mockSlotEvent(callSession, closedSlotContentWithApplication, mockRoom.roomId),
-                );
-
-                await sess!.ensureRtcSlotOpen({ encryption: perMemberEncryption });
-
-                expect(client.sendStateEvent).toHaveBeenCalledWith(
-                    mockRoom.roomId,
-                    EventType.RTCSlot,
-                    { status: "open", application: { type: "m.call" }, encryption: perMemberEncryption },
-                    "m.call#ROOM",
-                );
-            });
-
-            it("removes encryption when reopening a closed slot without it", async () => {
-                mockRoomState(
-                    mockRoom,
-                    [],
-                    mockSlotEvent(
-                        callSession,
-                        { ...closedSlotContentWithApplication, encryption: perMemberEncryption },
-                        mockRoom.roomId,
-                    ),
-                );
-
-                await sess!.ensureRtcSlotOpen();
-
-                const sentContent = vi.mocked(client.sendStateEvent).mock.calls[0][2] as RtcSlotEventContent;
-                expect(sentContent.status).toBe("open");
-                expect(sentContent.encryption).toBeUndefined();
-            });
-
-            it("replaces already-declared encryption when reopening a closed slot", async () => {
-                const existingEncryption: RtcSlotEncryptionContent = { ...perMemberEncryption, extra: "old" };
-                mockRoomState(
-                    mockRoom,
-                    [],
-                    mockSlotEvent(
-                        callSession,
-                        { ...closedSlotContentWithApplication, encryption: existingEncryption },
-                        mockRoom.roomId,
-                    ),
-                );
-
-                await sess!.ensureRtcSlotOpen({ encryption: perMemberEncryption });
-
-                expect(client.sendStateEvent).toHaveBeenCalledWith(
-                    mockRoom.roomId,
-                    EventType.RTCSlot,
-                    expect.objectContaining({ encryption: perMemberEncryption }),
-                    "m.call#ROOM",
-                );
-            });
-
-            it("does nothing when the slot is already open with matching application and no encryption", async () => {
-                mockRoomState(mockRoom, [], mockSlotEvent(callSession, openSlotContent, mockRoom.roomId));
-
-                await sess!.ensureRtcSlotOpen();
-
-                expect(client.sendStateEvent).not.toHaveBeenCalled();
-            });
-
-            it("does nothing when the slot is already open with matching application and encryption", async () => {
-                mockRoomState(
-                    mockRoom,
-                    [],
-                    mockSlotEvent(
-                        callSession,
-                        { ...openSlotContent, encryption: perMemberEncryption },
-                        mockRoom.roomId,
-                    ),
-                );
-
-                await sess!.ensureRtcSlotOpen({ encryption: perMemberEncryption });
-
-                expect(client.sendStateEvent).not.toHaveBeenCalled();
-            });
-
-            it("rewrites an open slot whose application differs from the slot description", async () => {
-                mockRoomState(
-                    mockRoom,
-                    [],
-                    mockSlotEvent(
-                        callSession,
-                        { status: "open", application: { type: "m.call", foo: "bar" } },
-                        mockRoom.roomId,
-                    ),
-                );
-
-                await sess!.ensureRtcSlotOpen();
-
-                expect(client.sendStateEvent).toHaveBeenCalledWith(
-                    mockRoom.roomId,
-                    EventType.RTCSlot,
-                    { status: "open", application: { type: "m.call" } },
-                    "m.call#ROOM",
-                );
-            });
-
-            it("rewrites an open slot to add encryption", async () => {
-                mockRoomState(mockRoom, [], mockSlotEvent(callSession, openSlotContent, mockRoom.roomId));
-
-                await sess!.ensureRtcSlotOpen({ encryption: perMemberEncryption });
-
-                expect(client.sendStateEvent).toHaveBeenCalledWith(
-                    mockRoom.roomId,
-                    EventType.RTCSlot,
-                    { ...openSlotContent, encryption: perMemberEncryption },
-                    "m.call#ROOM",
-                );
-            });
-
-            it("rewrites an open slot to remove encryption", async () => {
-                mockRoomState(
-                    mockRoom,
-                    [],
-                    mockSlotEvent(
-                        callSession,
-                        { ...openSlotContent, encryption: perMemberEncryption },
-                        mockRoom.roomId,
-                    ),
-                );
-
-                await sess!.ensureRtcSlotOpen();
-
-                const sentContent = vi.mocked(client.sendStateEvent).mock.calls[0][2] as RtcSlotEventContent;
-                expect(sentContent.status).toBe("open");
-                expect(sentContent.encryption).toBeUndefined();
-            });
-
-            it("propagates errors from sending the state event", async () => {
-                client.sendStateEvent = vi.fn().mockRejectedValue(new Error("M_FORBIDDEN"));
-
-                await expect(sess!.ensureRtcSlotOpen()).rejects.toThrow("M_FORBIDDEN");
-            });
-        });
-
-        describe("ensureRtcSlotClosed", () => {
-            let mockRoom: Room;
-
-            beforeEach(() => {
-                client.sendStateEvent = vi.fn().mockResolvedValue({ event_id: "success" });
-                mockRoom = makeMockRoom([], false);
-                sess = MatrixRTCSession.sessionForSlot(client, mockRoom, callSession);
-            });
-
-            it("closes an open slot preserving its other content", async () => {
-                const existingContent: RtcSlotEventContent = {
-                    status: "open",
-                    application: { type: "m.call" },
-                    encryption: { type: RTC_SLOT_ENCRYPTION_PER_MEMBER },
-                };
-                mockRoomState(mockRoom, [], mockSlotEvent(callSession, existingContent, mockRoom.roomId));
-
-                await sess!.ensureRtcSlotClosed();
-
-                expect(client.sendStateEvent).toHaveBeenCalledWith(
-                    mockRoom.roomId,
-                    EventType.RTCSlot,
-                    { ...existingContent, status: "closed" },
-                    "m.call#ROOM",
-                );
-            });
-
-            it("does nothing when no slot event exists", async () => {
-                await sess!.ensureRtcSlotClosed();
-
-                expect(client.sendStateEvent).not.toHaveBeenCalled();
-            });
-
-            it("does nothing when the slot is already closed", async () => {
-                mockRoomState(mockRoom, [], mockSlotEvent(callSession, closedSlotContent, mockRoom.roomId));
-
-                await sess!.ensureRtcSlotClosed();
-
-                expect(client.sendStateEvent).not.toHaveBeenCalled();
-            });
-
-            it("propagates errors from sending the state event", async () => {
-                mockRoomState(mockRoom, [], mockSlotEvent(callSession, openSlotContent, mockRoom.roomId));
-                client.sendStateEvent = vi.fn().mockRejectedValue(new Error("M_FORBIDDEN"));
-
-                await expect(sess!.ensureRtcSlotClosed()).rejects.toThrow("M_FORBIDDEN");
-            });
-        });
     });
+
     it("ensureRecalculateSessionMembers still runs after a rejected promise (React Native / Hermes regression)", async () => {
         // Regression test for: .finally() without an argument throws a TypeError on the
         // React Native Promise polyfill used by Hermes, permanently breaking the
@@ -1620,25 +882,5 @@ describe("MatrixRTCSession", () => {
         await expect(privateSession.ensureRecalculateSessionMembers()).resolves.toBeUndefined();
         // Membership list is still usable after the recovery.
         expect(sess.memberships).toBeDefined();
-    });
-
-    it("reemits membershipManager events", () => {
-        sess = MatrixRTCSession.sessionForSlot(client, makeMockRoom([rtcMembershipTemplate]), callSession);
-        const delayIdChanged = vi.fn();
-        sess.on(MembershipManagerEvent.DelayIdChanged, delayIdChanged);
-        const statusChanged = vi.fn();
-        sess.on(MembershipManagerEvent.StatusChanged, statusChanged);
-        const probablyLeftChanged = vi.fn();
-        sess.on(MembershipManagerEvent.ProbablyLeft, probablyLeftChanged);
-
-        sess.join(owmMemberIdentity, [mockFocus]);
-
-        const membershipManager = sess["membershipManager"]!;
-        membershipManager.emit(MembershipManagerEvent.DelayIdChanged, "newDelayId");
-        membershipManager.emit(MembershipManagerEvent.StatusChanged, Status.Connected, Status.Disconnected);
-        membershipManager.emit(MembershipManagerEvent.ProbablyLeft, false);
-        expect(delayIdChanged).toHaveBeenCalledWith("newDelayId", membershipManager);
-        expect(statusChanged).toHaveBeenCalledWith(Status.Connected, Status.Disconnected, membershipManager);
-        expect(probablyLeftChanged).toHaveBeenCalledWith(false, membershipManager);
     });
 });

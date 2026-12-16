@@ -15,9 +15,22 @@ limitations under the License.
 */
 
 /**
+ * New format of hero introduced in MSC4186 with display name and avatar URL
+ * in addition to just user_id (as it is on the wire, with underscores)
+ * as opposed to Hero below which has fields in camelCase
+ * (and also a flag to note what format the hero came from).
+ * (ixo fork: moved here from the removed sliding-sync.ts.)
+ */
+export interface MSC4186Hero {
+    user_id: string;
+    displayname?: string;
+    avatar_url?: string;
+}
+
+/**
  * A stripped m.room.member event which contains the key renderable fields from the event,
  * sent only in simplified sliding sync (not `/v3/sync`).
- * This is very similar to MSC4186Hero from sliding-sync.ts but an internal format with
+ * This is very similar to MSC4186Hero above but an internal format with
  * camelCase rather than underscores.
  */
 export type Hero = {

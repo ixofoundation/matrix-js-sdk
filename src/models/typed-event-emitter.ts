@@ -14,8 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// eslint-disable-next-line no-restricted-imports
-import { EventEmitter } from "events";
+import { EventEmitter } from "./event-emitter.ts";
 
 /** Events emitted by EventEmitter itself */
 export enum EventEmitterEvents {
@@ -90,24 +89,6 @@ export class TypedEventEmitter<
     }
 
     /**
-     * Similar to `emit` but calls all listeners within a `Promise.all` and returns the promise chain
-     * @param event - The name of the event to emit
-     * @param args - Arguments to pass to the listener
-     * @returns `true` if the event had listeners, `false` otherwise.
-     */
-    public async emitPromised<T extends Events>(
-        event: T,
-        ...args: Parameters<SuperclassArguments[T]>
-    ): Promise<boolean>;
-    public async emitPromised<T extends Events>(event: T, ...args: Parameters<Arguments[T]>): Promise<boolean>;
-    public async emitPromised<T extends Events>(event: T, ...args: any[]): Promise<boolean> {
-        const listeners = this.listeners(event);
-        return Promise.allSettled(listeners.map((l) => l(...args))).then(() => {
-            return listeners.length > 0;
-        });
-    }
-
-    /**
      * Returns the number of listeners listening to the event named `event`.
      *
      * @param event - The name of the event being listened for
@@ -171,42 +152,6 @@ export class TypedEventEmitter<
     }
 
     /**
-     * Adds the `listener` function to the _beginning_ of the listeners array for the
-     * event named `event`.
-     *
-     * No checks are made to see if the `listener` has already been added. Multiple calls
-     * passing the same combination of `event` and `listener` will result in the `listener`
-     * being added, and called, multiple times.
-     *
-     * @param event - The name of the event.
-     * @param listener - The callback function
-     *
-     * @returns a reference to the `EventEmitter`, so that calls can be chained.
-     */
-    public prependListener<T extends Events | EventEmitterEvents>(
-        event: T,
-        listener: Listener<Events, Arguments, T>,
-    ): this {
-        return super.prependListener(event, listener);
-    }
-
-    /**
-     * Adds a **one-time**`listener` function for the event named `event` to the _beginning_ of the listeners array.
-     * The next time `event` is triggered, this listener is removed, and then invoked.
-     *
-     * @param event - The name of the event.
-     * @param listener - The callback function
-     *
-     * @returns a reference to the `EventEmitter`, so that calls can be chained.
-     */
-    public prependOnceListener<T extends Events | EventEmitterEvents>(
-        event: T,
-        listener: Listener<Events, Arguments, T>,
-    ): this {
-        return super.prependOnceListener(event, listener);
-    }
-
-    /**
      * Removes all listeners, or those of the specified `event`.
      *
      * It is bad practice to remove listeners added elsewhere in the code,
@@ -234,13 +179,5 @@ export class TypedEventEmitter<
         listener: Listener<Events, Arguments, T>,
     ): this {
         return super.removeListener(event, listener);
-    }
-
-    /**
-     * Returns a copy of the array of listeners for the event named `eventName`,
-     * including any wrappers (such as those created by `.once()`).
-     */
-    public rawListeners(event: Events | EventEmitterEvents): ReturnType<EventEmitter["rawListeners"]> {
-        return super.rawListeners(event);
     }
 }

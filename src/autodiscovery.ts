@@ -15,10 +15,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-import { type IClientWellKnown, type IWellKnownConfig, type IServerVersions } from "./client.ts";
-import { logger } from "./logger.ts";
+import { type IClientWellKnown, type IWellKnownConfig } from "./client.ts";
 import { type MatrixError, Method, timeoutSignal } from "./http-api/index.ts";
-import { SUPPORTED_MATRIX_VERSIONS } from "./version-support.ts";
 
 // Dev note: Auto discovery is part of the spec.
 // See: https://matrix.org/docs/spec/client_server/r0.4.0.html#server-discovery
@@ -61,6 +59,9 @@ export interface ClientConfig extends Omit<IClientWellKnown, "m.homeserver" | "m
 /**
  * Utilities for automatically discovery resources, such as homeservers
  * for users to log in to.
+ *
+ * ixo fork: only the raw `.well-known/matrix/client` lookup used by
+ * `MatrixClient.getClientWellKnown()` is kept.
  */
 export class AutoDiscovery {
     // Dev note: the constants defined here are related to but not
@@ -89,7 +90,7 @@ export class AutoDiscovery {
     public static readonly ERROR_UNSUPPORTED_HOMESERVER_SPEC_VERSION =
         AutoDiscoveryError.UnsupportedHomeserverSpecVersion;
 
-    public static readonly ALL_ERRORS = Object.keys(AutoDiscoveryError) as AutoDiscoveryError[];
+    public static readonly ALL_ERRORS = /*#__PURE__*/ Object.keys(AutoDiscoveryError) as AutoDiscoveryError[];
 
     /**
      * The auto discovery failed. The client is expected to communicate
@@ -119,252 +120,9 @@ export class AutoDiscovery {
     public static readonly SUCCESS = AutoDiscoveryAction.SUCCESS;
 
     /**
-     * Validates and verifies client configuration information for purposes
-     * of logging in. Such information includes the homeserver URL
-     * and identity server URL the client would want. Additional details
-     * may also be included, and will be transparently brought into the
-     * response object unaltered.
-     * @param wellknown - The configuration object itself, as returned
-     * by the .well-known auto-discovery endpoint.
-     * @returns Promise which resolves to the verified
-     * configuration, which may include error states. Rejects on unexpected
-     * failure, not when verification fails.
-     */
-    public static async fromDiscoveryConfig(wellknown?: IClientWellKnown): Promise<ClientConfig> {
-        // Step 1 is to get the config, which is provided to us here.
-
-        // We default to an error state to make the first few checks easier to
-        // write. We'll update the properties of this object over the duration
-        // of this function.
-        const clientConfig: ClientConfig = {
-            "m.homeserver": {
-                state: AutoDiscovery.FAIL_ERROR,
-                error: AutoDiscovery.ERROR_INVALID,
-                base_url: null,
-            },
-            "m.identity_server": {
-                // Technically, we don't have a problem with the identity server
-                // config at this point.
-                state: AutoDiscovery.PROMPT,
-                error: null,
-                base_url: null,
-            },
-        };
-
-        if (!wellknown?.["m.homeserver"]) {
-            logger.error("No m.homeserver key in config");
-
-            clientConfig["m.homeserver"].state = AutoDiscovery.FAIL_PROMPT;
-            clientConfig["m.homeserver"].error = AutoDiscovery.ERROR_INVALID;
-
-            return Promise.resolve(clientConfig);
-        }
-
-        if (!wellknown["m.homeserver"]["base_url"]) {
-            logger.error("No m.homeserver base_url in config");
-
-            clientConfig["m.homeserver"].state = AutoDiscovery.FAIL_PROMPT;
-            clientConfig["m.homeserver"].error = AutoDiscovery.ERROR_INVALID_HS_BASE_URL;
-
-            return Promise.resolve(clientConfig);
-        }
-
-        // Step 2: Make sure the homeserver URL is valid *looking*. We'll make
-        // sure it points to a homeserver in Step 3.
-        const hsUrl = this.sanitizeWellKnownUrl(wellknown["m.homeserver"]["base_url"]);
-        if (!hsUrl) {
-            logger.error("Invalid base_url for m.homeserver");
-            clientConfig["m.homeserver"].error = AutoDiscovery.ERROR_INVALID_HS_BASE_URL;
-            return Promise.resolve(clientConfig);
-        }
-
-        // Step 3: Make sure the homeserver URL points to a homeserver.
-        const hsVersions = await this.fetchWellKnownObject<IServerVersions>(`${hsUrl}/_matrix/client/versions`);
-        if (!hsVersions || !Array.isArray(hsVersions.raw?.["versions"])) {
-            logger.error("Invalid /versions response");
-            clientConfig["m.homeserver"].error = AutoDiscovery.ERROR_INVALID_HOMESERVER;
-
-            // Supply the base_url to the caller because they may be ignoring liveliness
-            // errors, like this one.
-            clientConfig["m.homeserver"].base_url = hsUrl;
-
-            return Promise.resolve(clientConfig);
-        }
-
-        // Step 3.1: Non-spec check to ensure the server will actually work for us. We need to check if
-        // any of the versions in `SUPPORTED_MATRIX_VERSIONS` are listed in the /versions response.
-        const hsVersionSet = new Set(hsVersions.raw["versions"]);
-        let supportedVersionFound = false;
-        for (const version of SUPPORTED_MATRIX_VERSIONS) {
-            if (hsVersionSet.has(version)) {
-                supportedVersionFound = true;
-                break;
-            }
-        }
-        if (!supportedVersionFound) {
-            logger.error("Homeserver does not meet version requirements");
-            clientConfig["m.homeserver"].error = AutoDiscovery.ERROR_UNSUPPORTED_HOMESERVER_SPEC_VERSION;
-
-            // Supply the base_url to the caller because they may be ignoring liveliness
-            // errors, like this one.
-            clientConfig["m.homeserver"].base_url = hsUrl;
-
-            return Promise.resolve(clientConfig);
-        }
-
-        // Step 4: Now that the homeserver looks valid, update our client config.
-        clientConfig["m.homeserver"] = {
-            state: AutoDiscovery.SUCCESS,
-            error: null,
-            base_url: hsUrl,
-        };
-
-        // Step 5: Try to pull out the identity server configuration
-        let isUrl: string | boolean = "";
-        if (wellknown["m.identity_server"]) {
-            // We prepare a failing identity server response to save lines later
-            // in this branch.
-            const failingClientConfig: ClientConfig = {
-                "m.homeserver": clientConfig["m.homeserver"],
-                "m.identity_server": {
-                    state: AutoDiscovery.FAIL_PROMPT,
-                    error: AutoDiscovery.ERROR_INVALID_IS,
-                    base_url: null,
-                },
-            };
-
-            // Step 5a: Make sure the URL is valid *looking*. We'll make sure it
-            // points to an identity server in Step 5b.
-            isUrl = this.sanitizeWellKnownUrl(wellknown["m.identity_server"]["base_url"]);
-            if (!isUrl) {
-                logger.error("Invalid base_url for m.identity_server");
-                failingClientConfig["m.identity_server"].error = AutoDiscovery.ERROR_INVALID_IS_BASE_URL;
-                return Promise.resolve(failingClientConfig);
-            }
-
-            // Step 5b: Verify there is an identity server listening on the provided
-            // URL.
-            const isResponse = await this.fetchWellKnownObject(`${isUrl}/_matrix/identity/v2`);
-            if (!isResponse?.raw || isResponse.action !== AutoDiscoveryAction.SUCCESS) {
-                logger.error("Invalid /v2 response");
-                failingClientConfig["m.identity_server"].error = AutoDiscovery.ERROR_INVALID_IDENTITY_SERVER;
-
-                // Supply the base_url to the caller because they may be ignoring
-                // liveliness errors, like this one.
-                failingClientConfig["m.identity_server"].base_url = isUrl;
-
-                return Promise.resolve(failingClientConfig);
-            }
-        }
-
-        // Step 6: Now that the identity server is valid, or never existed,
-        // populate the IS section.
-        if (isUrl && isUrl.toString().length > 0) {
-            clientConfig["m.identity_server"] = {
-                state: AutoDiscovery.SUCCESS,
-                error: null,
-                base_url: isUrl,
-            };
-        }
-
-        // Step 7: Copy any other keys directly into the clientConfig. This is for
-        // things like custom configuration of services.
-        Object.keys(wellknown).forEach((k: keyof IClientWellKnown) => {
-            if (k === "m.homeserver" || k === "m.identity_server") {
-                // Only copy selected parts of the config to avoid overwriting
-                // properties computed by the validation logic above.
-                const notProps = ["error", "state", "base_url"];
-                for (const prop of Object.keys(wellknown[k]!)) {
-                    if (notProps.includes(prop)) continue;
-                    type Prop = Exclude<keyof IWellKnownConfig, "error" | "state" | "base_url">;
-                    // @ts-ignore - ts gets unhappy as we're mixing types here
-                    clientConfig[k][prop as Prop] = wellknown[k]![prop as Prop];
-                }
-            } else {
-                // Just copy the whole thing over otherwise
-                clientConfig[k] = wellknown[k];
-            }
-        });
-
-        // Step 8: Give the config to the caller (finally)
-        return Promise.resolve(clientConfig);
-    }
-
-    /**
-     * Attempts to automatically discover client configuration information
-     * prior to logging in. Such information includes the homeserver URL
-     * and identity server URL the client would want. Additional details
-     * may also be discovered, and will be transparently included in the
-     * response object unaltered.
-     * @param domain - The homeserver domain to perform discovery
-     * on. For example, "matrix.org".
-     * @returns Promise which resolves to the discovered
-     * configuration, which may include error states. Rejects on unexpected
-     * failure, not when discovery fails.
-     */
-    public static async findClientConfig(domain: string): Promise<ClientConfig> {
-        if (!domain || typeof domain !== "string" || domain.length === 0) {
-            throw new Error("'domain' must be a string of non-zero length");
-        }
-
-        // We use a .well-known lookup for all cases. According to the spec, we
-        // can do other discovery mechanisms if we want such as custom lookups
-        // however we won't bother with that here (mostly because the spec only
-        // supports .well-known right now).
-        //
-        // By using .well-known, we need to ensure we at least pull out a URL
-        // for the homeserver. We don't really need an identity server configuration
-        // but will return one anyways (with state PROMPT) to make development
-        // easier for clients. If we can't get a homeserver URL, all bets are
-        // off on the rest of the config and we'll assume it is invalid too.
-
-        // We default to an error state to make the first few checks easier to
-        // write. We'll update the properties of this object over the duration
-        // of this function.
-        const clientConfig: ClientConfig = {
-            "m.homeserver": {
-                state: AutoDiscovery.FAIL_ERROR,
-                error: AutoDiscovery.ERROR_INVALID,
-                base_url: null,
-            },
-            "m.identity_server": {
-                // Technically, we don't have a problem with the identity server
-                // config at this point.
-                state: AutoDiscovery.PROMPT,
-                error: null,
-                base_url: null,
-            },
-        };
-
-        // Step 1: Actually request the .well-known JSON file and make sure it
-        // at least has a homeserver definition.
-        const domainWithProtocol = domain.includes("://") ? domain : `https://${domain}`;
-        const wellknown = await this.fetchWellKnownObject(`${domainWithProtocol}/.well-known/matrix/client`);
-        if (!wellknown || wellknown.action !== AutoDiscoveryAction.SUCCESS) {
-            logger.error("No response or error when parsing .well-known");
-            if (wellknown.reason) logger.error(wellknown.reason);
-            if (wellknown.action === AutoDiscoveryAction.IGNORE) {
-                clientConfig["m.homeserver"] = {
-                    state: AutoDiscovery.PROMPT,
-                    error: null,
-                    base_url: null,
-                };
-            } else {
-                // this can only ever be FAIL_PROMPT at this point.
-                clientConfig["m.homeserver"].state = AutoDiscovery.FAIL_PROMPT;
-                clientConfig["m.homeserver"].error = AutoDiscovery.ERROR_INVALID;
-            }
-            return Promise.resolve(clientConfig);
-        }
-
-        // Step 2: Validate and parse the config
-        return AutoDiscovery.fromDiscoveryConfig(wellknown.raw);
-    }
-
-    /**
      * Gets the raw discovery client configuration for the given domain name.
-     * Should only be used if there's no validation to be done on the resulting
-     * object, otherwise use findClientConfig().
+     * No validation is done on the resulting object (ixo fork: the validating
+     * `findClientConfig()` / `fromDiscoveryConfig()` were removed).
      * @param domain - The domain to get the client config for.
      * @returns Promise which resolves to the domain's client config. Can
      * be an empty object.
@@ -377,41 +135,6 @@ export class AutoDiscovery {
         const response = await this.fetchWellKnownObject(`https://${domain}/.well-known/matrix/client`);
         if (!response) return {};
         return response.raw ?? {};
-    }
-
-    /**
-     * Sanitizes a given URL to ensure it is either an HTTP or HTTP URL and
-     * is suitable for the requirements laid out by .well-known auto discovery.
-     * If valid, the URL will also be stripped of any trailing slashes.
-     * @param url - The potentially invalid URL to sanitize.
-     * @returns The sanitized URL or a falsey value if the URL is invalid.
-     * @internal
-     */
-    private static sanitizeWellKnownUrl(url?: string | null): string | false {
-        if (!url) return false;
-
-        try {
-            let parsed: URL | undefined;
-            try {
-                parsed = new URL(url);
-            } catch (e) {
-                logger.error("Could not parse url", e);
-            }
-
-            if (!parsed?.hostname) return false;
-            if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
-
-            const port = parsed.port ? `:${parsed.port}` : "";
-            const path = parsed.pathname ? parsed.pathname : "";
-            let saferUrl = `${parsed.protocol}//${parsed.hostname}${port}${path}`;
-            if (saferUrl.endsWith("/")) {
-                saferUrl = saferUrl.substring(0, saferUrl.length - 1);
-            }
-            return saferUrl;
-        } catch (e) {
-            logger.error(e);
-            return false;
-        }
     }
 
     private static fetch(resource: URL | string, options?: RequestInit): ReturnType<typeof globalThis.fetch> {

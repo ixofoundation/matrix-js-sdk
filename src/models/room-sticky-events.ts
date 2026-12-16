@@ -1,8 +1,9 @@
 import { logger as loggerInstance } from "../logger.ts";
-import { type MatrixEvent, MatrixEventEvent } from "./event.ts";
+import { type MatrixEvent } from "./event.ts";
+import { MatrixEventEvent } from "./event-constants.ts";
 import { TypedEventEmitter } from "./typed-event-emitter.ts";
 
-const logger = loggerInstance.getChild("RoomStickyEvents");
+const logger = /*#__PURE__*/ loggerInstance.getChild("RoomStickyEvents");
 
 export enum RoomStickyEventsEvent {
     Update = "RoomStickyEvents.Update",
@@ -140,16 +141,6 @@ export class RoomStickyEventsStore extends TypedEventEmitter<RoomStickyEventsEve
     public getKeyedStickyEvent(sender: string, type: string, stickyKey: string): StickyMatrixEvent | undefined {
         assertIsUserId(sender);
         return this.stickyEventsMap.get(type)?.get(RoomStickyEventsStore.stickyMapKey(stickyKey, sender))?.[0];
-    }
-
-    /**
-     * Get active sticky events without a sticky key that match the given `type` and `sender`.
-     * @param type The event `type`.
-     * @param sender The sender of the sticky event.
-     * @returns An array of matching sticky events.
-     */
-    public getUnkeyedStickyEvent(sender: string, type: string): StickyMatrixEvent[] {
-        return [...this.unkeyedStickyEvents].filter((ev) => ev.getType() === type && ev.getSender() === sender);
     }
 
     /**

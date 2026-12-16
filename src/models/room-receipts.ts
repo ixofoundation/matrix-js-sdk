@@ -15,8 +15,9 @@ limitations under the License.
 */
 
 import { MAIN_ROOM_TIMELINE, type Receipt, type ReceiptContent } from "../@types/read_receipts.ts";
-import { threadIdForReceipt } from "../client.ts";
-import { type Room, RoomEvent } from "./room.ts";
+import { threadIdForReceipt } from "../thread-utils.ts";
+import { type Room } from "./room.ts";
+import { RoomEvent } from "./room-constants.ts";
 import { type MatrixEvent } from "./event.ts";
 import { logger } from "../logger.ts";
 

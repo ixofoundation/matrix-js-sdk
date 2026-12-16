@@ -14,7 +14,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-import { type Relations, type RelationsEvent, type EventHandlerMap } from "./relations.ts";
+import { type Relations, type EventHandlerMap } from "./relations.ts";
+import { type RelationsEvent } from "./relations-constants.ts";
 import { type MatrixEvent } from "./event.ts";
 import { type Listener } from "./typed-event-emitter.ts";
 

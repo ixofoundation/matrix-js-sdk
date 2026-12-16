@@ -28,17 +28,6 @@ import { type IMegolmSessionData } from "../@types/crypto.ts";
  */
 export interface CryptoBackend extends SyncCryptoCallbacks, CryptoApi {
     /**
-     * Whether sendMessage in a room with unknown and unverified devices
-     * should throw an error and not send the message. This has 'Global' for
-     * symmetry with setGlobalBlacklistUnverifiedDevices but there is currently
-     * no room-level equivalent for this setting.
-     *
-     * @remarks This has no effect in Rust Crypto; it exists only for the sake of
-     * the accessors in MatrixClient.
-     */
-    globalErrorOnUnknownDevices: boolean;
-
-    /**
      * Shut down any background processes related to crypto
      */
     stop(): void;

@@ -1040,9 +1040,6 @@ describe("MatrixClient syncing", () => {
 
                     client!.startClient();
                     await Promise.all([httpBackend!.flushAllExpected(), awaitSyncEvent(2)]);
-
-                    const room = client!.getRoom(roomOne)!;
-                    expect(room.getTimelineNeedsRefresh()).toEqual(false);
                 },
             );
 
@@ -1095,99 +1092,6 @@ describe("MatrixClient syncing", () => {
                     };
 
                     it(
-                        "no marker event in sync response " +
-                            "should *NOT* mark the timeline as needing a refresh (check for a sane default)",
-                        async () => {
-                            const syncData = {
-                                next_batch: "batch_token",
-                                rooms: {
-                                    join: {
-                                        [roomOne]: {
-                                            timeline: {
-                                                events: [normalMessageEvent],
-                                                prev_batch: "pagTok",
-                                            },
-                                            state: {
-                                                events: [roomCreateEvent],
-                                            },
-                                        },
-                                    },
-                                },
-                            };
-
-                            httpBackend!.when("GET", "/sync").respond(200, syncData);
-
-                            client!.startClient();
-                            await Promise.all([httpBackend!.flushAllExpected(), awaitSyncEvent()]);
-
-                            const room = client!.getRoom(roomOne)!;
-                            expect(room.getTimelineNeedsRefresh()).toEqual(false);
-                        },
-                    );
-
-                    it(
-                        "marker event already sent within timeline range when you join " +
-                            "should *NOT* mark the timeline as needing a refresh (timelineWasEmpty)",
-                        async () => {
-                            const syncData = {
-                                next_batch: "batch_token",
-                                rooms: {
-                                    join: {
-                                        [roomOne]: {
-                                            timeline: {
-                                                events: [markerEventFromRoomCreator],
-                                                prev_batch: "pagTok",
-                                            },
-                                            state: {
-                                                events: [roomCreateEvent],
-                                            },
-                                        },
-                                    },
-                                },
-                            };
-
-                            httpBackend!.when("GET", "/sync").respond(200, syncData);
-
-                            client!.startClient();
-                            await Promise.all([httpBackend!.flushAllExpected(), awaitSyncEvent()]);
-
-                            const room = client!.getRoom(roomOne)!;
-                            expect(room.getTimelineNeedsRefresh()).toEqual(false);
-                        },
-                    );
-
-                    it(
-                        "marker event already sent before joining (in state) " +
-                            "should *NOT* mark the timeline as needing a refresh (timelineWasEmpty)",
-                        async () => {
-                            const syncData = {
-                                next_batch: "batch_token",
-                                rooms: {
-                                    join: {
-                                        [roomOne]: {
-                                            timeline: {
-                                                events: [normalMessageEvent],
-                                                prev_batch: "pagTok",
-                                            },
-                                            state: {
-                                                events: [roomCreateEvent, markerEventFromRoomCreator],
-                                            },
-                                        },
-                                    },
-                                },
-                            };
-
-                            httpBackend!.when("GET", "/sync").respond(200, syncData);
-
-                            client!.startClient();
-                            await Promise.all([httpBackend!.flushAllExpected(), awaitSyncEvent()]);
-
-                            const room = client!.getRoom(roomOne)!;
-                            expect(room.getTimelineNeedsRefresh()).toEqual(false);
-                        },
-                    );
-
-                    it(
                         "new marker event in a subsequent syncs timeline range " +
                             "should mark the timeline as needing a refresh",
                         async () => {
@@ -1230,50 +1134,10 @@ describe("MatrixClient syncing", () => {
                             httpBackend!.when("GET", "/sync").respond(200, nextSyncData);
                             await Promise.all([httpBackend!.flushAllExpected(), awaitSyncEvent()]);
 
-                            expect(room.getTimelineNeedsRefresh()).toEqual(true);
                             // Make sure `RoomEvent.HistoryImportedWithinTimeline` was emitted
                             expect(emitCount).toEqual(1);
                         },
                     );
-
-                    // Mimic a marker event being sent far back in the scroll back but since our last sync
-                    it("new marker event in sync state should mark the timeline as needing a refresh", async () => {
-                        const nextSyncData = {
-                            next_batch: "batch_token",
-                            rooms: {
-                                join: {
-                                    [roomOne]: {
-                                        timeline: {
-                                            events: [
-                                                utils.mkMessage({
-                                                    room: roomOne,
-                                                    user: otherUserId,
-                                                    msg: "hello again",
-                                                }),
-                                            ],
-                                            prev_batch: "pagTok",
-                                        },
-                                        state: {
-                                            events: [
-                                                // In subsequent syncs, a marker event in state
-                                                // should trigger `timelineNeedsRefresh=true`
-                                                markerEventFromRoomCreator,
-                                            ],
-                                        },
-                                    },
-                                },
-                            },
-                        };
-
-                        httpBackend!.when("GET", "/sync").respond(200, normalFirstSync);
-                        httpBackend!.when("GET", "/sync").respond(200, nextSyncData);
-
-                        client!.startClient();
-                        await Promise.all([httpBackend!.flushAllExpected(), awaitSyncEvent(2)]);
-
-                        const room = client!.getRoom(roomOne)!;
-                        expect(room.getTimelineNeedsRefresh()).toEqual(true);
-                    });
                 });
             });
         });
@@ -1281,29 +1145,6 @@ describe("MatrixClient syncing", () => {
         // Make sure the state listeners work and events are re-emitted properly from
         // the client regardless if we reset and refresh the timeline.
         describe("state listeners and re-registered when RoomEvent.CurrentStateUpdated is fired", () => {
-            const EVENTS = [
-                utils.mkMessage({
-                    room: roomOne,
-                    user: userA,
-                    msg: "we",
-                }),
-                utils.mkMessage({
-                    room: roomOne,
-                    user: userA,
-                    msg: "could",
-                }),
-                utils.mkMessage({
-                    room: roomOne,
-                    user: userA,
-                    msg: "be",
-                }),
-                utils.mkMessage({
-                    room: roomOne,
-                    user: userA,
-                    msg: "heroes",
-                }),
-            ];
-
             const SOME_STATE_EVENT = utils.mkEvent({
                 event: true,
                 type: "org.matrix.test_state",
@@ -1313,12 +1154,6 @@ describe("MatrixClient syncing", () => {
                 content: {
                     foo: "bar",
                 },
-            });
-
-            const USER_MEMBERSHIP_EVENT = utils.mkMembership({
-                room: roomOne,
-                mship: KnownMembership.Join,
-                user: userA,
             });
 
             // This appears to work even if we comment out
@@ -1383,60 +1218,6 @@ describe("MatrixClient syncing", () => {
                     expect(stateEventEmitCount).toEqual(3);
                 },
             );
-
-            // Make sure it re-registers the state listeners after the
-            // `room.currentState` reference changes
-            it("should be able to listen to state events even after refreshing the timeline", async () => {
-                const testClientWithTimelineSupport = new TestClient(selfUserId, "DEVICE", selfAccessToken, undefined, {
-                    timelineSupport: true,
-                });
-                httpBackend = testClientWithTimelineSupport.httpBackend;
-                httpBackend.when("GET", "/versions").respond(200, {});
-                httpBackend.when("GET", "/pushrules").respond(200, {});
-                httpBackend.when("POST", "/filter").respond(200, { filter_id: "a filter id" });
-                client = testClientWithTimelineSupport.client;
-
-                // Create a room from the sync
-                httpBackend.when("GET", "/sync").respond(200, syncData);
-                client.startClient();
-                await Promise.all([httpBackend.flushAllExpected(), awaitSyncEvent()]);
-
-                // Get the room after the first sync so the room is created
-                const room = client.getRoom(roomOne)!;
-                expect(room).toBeTruthy();
-
-                let stateEventEmitCount = 0;
-                client.on(RoomStateEvent.Update, () => {
-                    stateEventEmitCount += 1;
-                });
-
-                // Cause `RoomStateEvent.Update` to be fired
-                room.currentState.setStateEvents([SOME_STATE_EVENT]);
-                // Make sure we can listen to the room state events before the reset
-                expect(stateEventEmitCount).toEqual(1);
-
-                const eventsInRoom = syncData.rooms.join[roomOne].timeline.events;
-                const contextUrl = `/rooms/${encodeURIComponent(roomOne)}/context/${encodeURIComponent(eventsInRoom[0].event_id!)}`;
-                httpBackend.when("GET", contextUrl).respond(200, () => {
-                    return {
-                        start: "start_token",
-                        events_before: [EVENTS[1], EVENTS[0]],
-                        event: EVENTS[2],
-                        events_after: [EVENTS[3]],
-                        state: [USER_MEMBERSHIP_EVENT],
-                        end: "end_token",
-                    };
-                });
-
-                // Refresh the timeline. This will cause the `room.currentState`
-                // reference to change
-                await Promise.all([room.refreshLiveTimeline(), httpBackend.flushAllExpected()]);
-
-                // Cause `RoomStateEvent.Update` to be fired
-                room.currentState.setStateEvents([SOME_STATE_EVENT]);
-                // Make sure we can still listen to the room state events after the reset
-                expect(stateEventEmitCount).toEqual(2);
-            });
         });
 
         describe("msc4222", () => {
@@ -2395,147 +2176,6 @@ describe("MatrixClient syncing", () => {
         it.todo("should sync when the user explicitly calls joinRoom", () => {});
     });
 
-    describe("syncLeftRooms", () => {
-        beforeEach(async () => {
-            void client!.startClient();
-
-            await httpBackend!.flushAllExpected();
-            // the /sync call from syncLeftRooms ends up in the request
-            // queue behind the call from the running client; add a response
-            // to flush the client's one out.
-            httpBackend!.when("GET", "/sync").respond(200, {});
-        });
-
-        it("should create and use an appropriate filter", () => {
-            httpBackend!
-                .when("POST", "/filter")
-                .check((req) => {
-                    expect(req.data).toEqual({
-                        room: {
-                            timeline: { limit: 1 },
-                            include_leave: true,
-                        },
-                    });
-                })
-                .respond(200, { filter_id: "another_id" });
-
-            const prom = new Promise<void>((resolve) => {
-                httpBackend!
-                    .when("GET", "/sync")
-                    .check((req) => {
-                        expect(req.queryParams!.filter).toEqual("another_id");
-                        resolve();
-                    })
-                    .respond(200, {});
-            });
-
-            client!.syncLeftRooms();
-
-            // first flush the filter request; this will make syncLeftRooms
-            // make its /sync call
-            return Promise.all([
-                httpBackend!.flush("/filter").then(() => {
-                    // flush the syncs
-                    return httpBackend!.flushAllExpected();
-                }),
-                prom,
-            ]);
-        });
-
-        it("should set the back-pagination token on left rooms", () => {
-            const syncData = {
-                next_batch: "batch_token",
-                rooms: {
-                    leave: {
-                        [roomTwo]: {
-                            timeline: {
-                                events: [
-                                    utils.mkMessage({
-                                        room: roomTwo,
-                                        user: otherUserId,
-                                        msg: "hello",
-                                    }),
-                                ],
-                                prev_batch: "pagTok",
-                            },
-                        },
-                    },
-                },
-            };
-
-            httpBackend!.when("POST", "/filter").respond(200, {
-                filter_id: "another_id",
-            });
-
-            httpBackend!.when("GET", "/sync").respond(200, syncData);
-
-            return Promise.all([
-                client!.syncLeftRooms().then(() => {
-                    const room = client!.getRoom(roomTwo)!;
-                    const tok = room.getLiveTimeline().getPaginationToken(EventTimeline.BACKWARDS);
-
-                    expect(tok).toEqual("pagTok");
-                }),
-
-                // first flush the filter request; this will make syncLeftRooms make its /sync call
-                httpBackend!.flush("/filter").then(() => {
-                    return httpBackend!.flushAllExpected();
-                }),
-            ]);
-        });
-
-        describe("msc4222", () => {
-            it("should respect state events in state_after for left rooms", async () => {
-                httpBackend!.when("POST", "/filter").respond(200, {
-                    filter_id: "another_id",
-                });
-
-                httpBackend!.when("GET", "/sync").respond(200, {
-                    rooms: {
-                        leave: {
-                            [roomOne]: {
-                                "org.matrix.msc4222.state_after": {
-                                    events: [
-                                        utils.mkEvent({
-                                            type: "m.room.topic",
-                                            room: roomOne,
-                                            user: selfUserId,
-                                            content: { topic: "A new room topic" },
-                                        }),
-                                    ],
-                                },
-                                "state": {
-                                    events: [
-                                        utils.mkEvent({
-                                            type: "m.room.name",
-                                            room: roomOne,
-                                            user: selfUserId,
-                                            content: { name: "A new room name" },
-                                        }),
-                                    ],
-                                },
-                            },
-                        },
-                    },
-                });
-
-                const [[room]] = await Promise.all([
-                    client!.syncLeftRooms(),
-
-                    // first flush the filter request; this will make syncLeftRooms make its /sync call
-                    httpBackend!.flush("/filter").then(() => {
-                        return httpBackend!.flushAllExpected();
-                    }),
-                ]);
-
-                expect(room.name).toEqual("Empty room");
-                expect(room.currentState.getStateEvents("m.room.topic", "")?.getContent().topic).toBe(
-                    "A new room topic",
-                );
-            });
-        });
-    });
-
     describe("peek", () => {
         beforeEach(() => {
             httpBackend!.expectedRequests = [];
@@ -2675,10 +2315,6 @@ describe("MatrixClient syncing", () => {
             emoji: "🏊️",
         };
 
-        beforeEach(() => {
-            vi.spyOn(client!, "doesServerSupportExtendedProfiles").mockResolvedValue(true);
-        });
-
         it("should consume user profile updates from the sync response", async () => {
             const fn = vi.fn();
             client!.on(ClientEvent.UserProfileUpdate, fn);
@@ -2715,9 +2351,7 @@ describe("MatrixClient syncing", () => {
                 httpBackend!.flushAllExpected(),
             ]);
 
-            expect(await client!.getExtendedProfileProperty("@alice:localhost", "m.status")).toEqual(
-                TEST_STATUS_UPDATE,
-            );
+            expect((await client!.store.getUserProfile("@alice:localhost"))?.["m.status"]).toEqual(TEST_STATUS_UPDATE);
 
             expect(fn).toHaveBeenCalledWith("@alice:localhost", {
                 "m.status": TEST_STATUS_UPDATE,

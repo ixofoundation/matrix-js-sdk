@@ -170,42 +170,9 @@ importers:
 
   .:
     dependencies:
-      '@babel/runtime':
-        specifier: ^8.0.7
-        version: 8.1.0
       '@matrix-org/matrix-sdk-crypto-wasm':
         specifier: 18.9.2
         version: 18.9.2
-      another-json:
-        specifier: ^0.2.0
-        version: 0.2.0
-      bs58:
-        specifier: ^6.0.0
-        version: 6.0.0
-      content-type:
-        specifier: ^3.1.1
-        version: 3.1.1
-      loglevel:
-        specifier: ^1.9.2
-        version: 1.9.2
-      matrix-events-sdk:
-        specifier: 0.0.1
-        version: 0.0.1
-      matrix-widget-api:
-        specifier: ^1.20.0
-        version: 1.20.0
-      p-retry:
-        specifier: ^9.0.0
-        version: 9.0.0
-      re2js:
-        specifier: ^2.8.6
-        version: 2.9.1
-      sdp-transform:
-        specifier: ^3.0.0
-        version: 3.0.0
-      unhomoglyph:
-        specifier: ^1.0.6
-        version: 1.0.6
     devDependencies:
       '@action-validator/cli':
         specifier: ^0.6.0
@@ -219,21 +186,6 @@ importers:
       '@babel/core':
         specifier: ^8.0.7
         version: 8.1.0
-      '@babel/plugin-proposal-decorators':
-        specifier: ^8.0.2
-        version: 8.0.2(@babel/core@8.1.0)
-      '@babel/plugin-transform-class-properties':
-        specifier: ^8.0.1
-        version: 8.0.1(@babel/core@8.1.0)
-      '@babel/plugin-transform-numeric-separator':
-        specifier: ^8.0.1
-        version: 8.0.1(@babel/core@8.1.0)
-      '@babel/plugin-transform-object-rest-spread':
-        specifier: ^8.0.1
-        version: 8.0.1(@babel/core@8.1.0)
-      '@babel/plugin-transform-runtime':
-        specifier: ^8.0.6
-        version: 8.0.6(@babel/core@8.1.0)
       '@babel/plugin-transform-typescript':
         specifier: ^8.0.6
         version: 8.0.6(@babel/core@8.1.0)
@@ -255,9 +207,6 @@ importers:
       '@types/node':
         specifier: ^22.20.5
         version: 22.20.5
-      '@types/sdp-transform':
-        specifier: ^3.0.0
-        version: 3.0.0
       '@typescript/native':
         specifier: npm:typescript@7.0.2
         version: typescript@7.0.2
@@ -267,12 +216,24 @@ importers:
       '@vitest/ui':
         specifier: ^5.0.5
         version: 5.1.0(vitest@5.1.0)
+      another-json:
+        specifier: 0.2.0
+        version: 0.2.0
+      bs58:
+        specifier: 6.0.0
+        version: 6.0.0
       concurrently:
         specifier: ^10.0.6
         version: 10.0.7
+      content-type:
+        specifier: 3.1.1
+        version: 3.1.1
       debug:
         specifier: ^4.4.3
         version: 4.4.3(supports-color@10.2.2)
+      events:
+        specifier: 3.3.0
+        version: 3.3.0
       fake-indexeddb:
         specifier: ^6.2.5
         version: 6.2.8
@@ -318,6 +279,9 @@ importers:
       typescript:
         specifier: npm:@typescript/typescript6@6.0.2
         version: '@typescript/typescript6@6.0.2'
+      unhomoglyph:
+        specifier: ^1.0.6
+        version: 1.0.6
       vitest:
         specifier: ^5.0.5
         version: 5.1.0(@types/node@22.20.5)(@vitest/coverage-v8@5.1.0)(@vitest/ui@5.1.0)(happy-dom@21.0.4)(vite@8.3.3(@types/node@22.20.5)(jiti@2.7.0)(yaml@2.9.1))
@@ -522,18 +486,6 @@ packages:
 
   '@babel/plugin-bugfix-v8-static-class-fields-redefine-readonly@8.0.1':
     resolution: {integrity: sha512-P8+RN2n7ts2s1vnE+lXdHYf+dhnmcGSen/kWzBsVluT9Sey5AqmcRXYWlHqgQxaNlKTD5YMa1tf5z4d1v8W88w==}
-    engines: {node: ^22.18.0 || >=24.11.0}
-    peerDependencies:
-      '@babel/core': ^8.0.0
-
-  '@babel/plugin-proposal-decorators@8.0.2':
-    resolution: {integrity: sha512-+C6O6KKXU7BBq1GNaIkFJxrALUVGRcr+WeWm4OcuRl3h+l/CmNfcTLMrT2Lm3uvGBimBH/8pEBRrXJFLoO67Gg==}
-    engines: {node: ^22.18.0 || >=24.11.0}
-    peerDependencies:
-      '@babel/core': ^8.0.0
-
-  '@babel/plugin-syntax-decorators@8.0.1':
-    resolution: {integrity: sha512-NI+0S/6MvR6GlcQFwjDZ+WIc2qvG6TXN534lYs9llNldwW4b7Dh6KTtk030FA0xWdYGs4t1lWo+OEWN8wGB+Nw==}
     engines: {node: ^22.18.0 || >=24.11.0}
     peerDependencies:
       '@babel/core': ^8.0.0
@@ -796,12 +748,6 @@ packages:
     peerDependencies:
       '@babel/core': ^8.0.0
 
-  '@babel/plugin-transform-runtime@8.0.6':
-    resolution: {integrity: sha512-2djup+i7z4taCN9VCJsmPNC0GT5A0FhI+S0tZwK+FRDZdaEOQUYVmfKOg/hIKhMBXjOFxEsBHvGE0Thqj71edA==}
-    engines: {node: ^22.18.0 || >=24.11.0}
-    peerDependencies:
-      '@babel/core': ^8.0.0
-
   '@babel/plugin-transform-shorthand-properties@8.0.1':
     resolution: {integrity: sha512-JddANd9yPVH8dYgVoNkqAH5BftnsDxFpG51Zas7sc6F3poz5QWcejHNGO8a/57IX5ByjGSzEmYk9Z7ZMa5MWaw==}
     engines: {node: ^22.18.0 || >=24.11.0}
@@ -878,9 +824,6 @@ packages:
     engines: {node: ^22.18.0 || >=24.11.0}
     peerDependencies:
       '@babel/core': ^8.0.0
-
-  '@babel/runtime@8.1.0':
-    resolution: {integrity: sha512-MQye/pU7gzXerMzlhScFNH1u4Je6rR8cqJWSgAfD+rIwbbtwG8tVDegoI7sWfcXkfVRW09G7vk2vjxGIuKFfwg==}
 
   '@babel/template@8.0.0':
     resolution: {integrity: sha512-eAD0QW/AlbamBbw0FeGiwasbCVPq5ncW0HNVyLP3B9czqLyh4gvw+5JTSNt6le9+ziAU7mqDZsKTHf3jTb4chQ==}
@@ -1622,9 +1565,6 @@ packages:
   '@types/estree@1.0.9':
     resolution: {integrity: sha512-GhdPgy1el4/ImP05X05Uw4cw2/M93BCUmnEvWZNStlCzEKME4Fkk+YpoA5OiHNQmoS7Cafb8Xa3Pya8m1Qrzeg==}
 
-  '@types/events@3.0.3':
-    resolution: {integrity: sha512-trOc4AAUThEz9hapPtSd7wf5tiQKvTtu5b371UxXdTuqzIh0ArcRspRP0i0Viu+LXstIQ1z96t1nsPxT9ol01g==}
-
   '@types/gensync@1.0.5':
     resolution: {integrity: sha512-MbsRCT7mTikHwKZ0X+LVUTLRrZZRLipTuXEO9qOYO+zmjMVk81axyClMROf6uoPD9MRVu46bx8zoR0Ad9q3NAg==}
 
@@ -1651,9 +1591,6 @@ packages:
 
   '@types/node@22.20.5':
     resolution: {integrity: sha512-U2+DNr+wSjpsTS/wZGYHq7GcwfuSmKiKvoPvK22zwTlRhU91yOniN4qRR5KhIjvif7ysw/dz/hKmfDH0Ris4aA==}
-
-  '@types/sdp-transform@3.0.0':
-    resolution: {integrity: sha512-TLwbrRILH3mwnrXgjZLb2LXursBR/dnumGgFWKm8Jw3nTJCAN0g80pvS4KVpXHz4DpYtne762lcXin9GmShGbg==}
 
   '@types/stack-utils@2.0.3':
     resolution: {integrity: sha512-9aEbYZ3TbYMznPdcdr3SmIrLXwC/AKZXQeCf9Pgao5CKb8CyHuEX5jzWPTkvregvhRJHcpRO6BFoGW9ycaOkYw==}
@@ -2106,10 +2043,6 @@ packages:
   import-meta-resolve@4.2.0:
     resolution: {integrity: sha512-Iqv2fzaTQN28s/FwZAoFq0ZSs/7hMAHJVX+w8PZl3cY19Pxk6jFFalxQoIfW2826i/fDLXv8IiEZRIT0lDuWcg==}
 
-  is-network-error@1.3.2:
-    resolution: {integrity: sha512-PhBY86zaxNZUuWP6h13Vu5oFe0XY6/UlKzQnYFELzGVHygP3MxmvTfYSG7GN3aIab/iWudSMgjSnG9Dq+nHrgA==}
-    engines: {node: '>=16'}
-
   jest-diff@30.5.2:
     resolution: {integrity: sha512-rBtHnI6BWTiWj3lM7fOLVfChx7R9B0u9VV3PRHawKs79x6ZjW1QoSrKenaigNGWlvhtoi2BqvDbABDie+Os3xQ==}
     engines: {node: ^18.14.0 || ^20.0.0 || ^22.0.0 || >=24.0.0}
@@ -2244,10 +2177,6 @@ packages:
   lodash.debounce@4.0.8:
     resolution: {integrity: sha512-FT1yDzDYEoYWhnSGnpE/4Kj1fLZkDFyqRb7fNt6FdYOSxlUWAtp42Eh6Wb0rGIv/m9Bgo7x4GhQbm5Ys4SG5ow==}
 
-  loglevel@1.9.2:
-    resolution: {integrity: sha512-HgMmCqIJSAKqo68l0rS2AanEWfkxaZ5wNiEFb5ggm08lDs9Xl2KxBlX3PTcaD2chBM1gXAYf491/M2Rv8Jwayg==}
-    engines: {node: '>= 0.6.0'}
-
   lru-cache@11.5.3:
     resolution: {integrity: sha512-U4N8FgzmWxc8k1VH8Kr6lQg18U7Fjvby6wXHVRX/ZZ7IwWbRMgrRbP0Wrb5q5NVinryp4SQampHKdvtecItxUg==}
     engines: {node: 20 || >=22}
@@ -2265,14 +2194,8 @@ packages:
     resolution: {integrity: sha512-L//tDAkjTjJCU6pBUSBTgs3Kg4InVaZuUZog/b6V12UKhcDQ7S78877ibbCanRExwPuYP1CZD7Gd2dxSy1GXRg==}
     hasBin: true
 
-  matrix-events-sdk@0.0.1:
-    resolution: {integrity: sha512-1QEOsXO+bhyCroIe2/A5OwaxHvBm7EsSQ46DEDn8RBIfQwN5HWBpFvyWWR4QY0KHPPnnJdI99wgRiAl7Ad5qaA==}
-
   matrix-mock-request@2.6.0:
     resolution: {integrity: sha512-D0n+FsoMvHBrBoo60IeGhyrNoCBdT8n+Wl+LMW+k5aR+k9QAxqGopPzJNk1tqeaJLFUhmvYLuNc8/VBKRpPy+Q==}
-
-  matrix-widget-api@1.20.0:
-    resolution: {integrity: sha512-qwFP37rgns7mPesM5/vvZgknzb+kvyRB5BISv5sCuBxsGMceMr+Kogf7OkjRxBXdMCPBFuf6gIuYRe5S+lpzQw==}
 
   mdurl@2.1.0:
     resolution: {integrity: sha512-1+HBaOx0zi/dQWht8rNv9MYf9qqpqL/kxI0hXImU6Y547zM6Sni8BQibt7ifgMcYtQg41ao3Ivd6cnSM86inpg==}
@@ -2353,10 +2276,6 @@ packages:
       vite-plus:
         optional: true
 
-  p-retry@9.0.0:
-    resolution: {integrity: sha512-HuEats8gYn/UUYa5uyveyQGv75mQmwdFtuMgnZlS12dj/7bdnJSO6keaTjgcZUhvkANTj5EO3lACUmV3xmgj0Q==}
-    engines: {node: '>=22'}
-
   package-manager-detector@1.9.0:
     resolution: {integrity: sha512-zAMfbta9nPA8AKkA4WdmNAT8R8s6Dk0/xwPsqNnRidMFcLo1YkLuPDTgs2f64XdzS8vbLNnoJ+uUIkgbz7oRHA==}
 
@@ -2385,10 +2304,6 @@ packages:
   punycode.js@2.3.1:
     resolution: {integrity: sha512-uxFIHU0YlHYhDQtV4R9J6a52SLx28BCjT+4ieh7IGbgwVJWO+km431c4yRlREUAsAmt/uMjQUyQHNEPf0M39CA==}
     engines: {node: '>=6'}
-
-  re2js@2.9.1:
-    resolution: {integrity: sha512-JIT3bEEUZTOR2YS1walNEIfH4cF/cQeZcBUFq7ldqO6lR6g0X5CBq/S8rsa9omzZcsNf8qc36jCkWpKKtncrZg==}
-    engines: {node: '>=20.0.0'}
 
   react-is@18.3.1:
     resolution: {integrity: sha512-/LLMVyas0ljjAtoYiPqYiL8VWXzUUdThrmU5+n20DZv+a+ClRoevUzw5JxU+Ieh5/c87ytoTBV9G1FiKfNJdmg==}
@@ -2432,10 +2347,6 @@ packages:
 
   rxjs@7.8.2:
     resolution: {integrity: sha512-dhKf903U/PQZY6boNNtAGdWbG85WAbjT/1xYoZIC7FAY0yWapOBQVsVrDl58W86//e1VpMNBtRV4MaXfdMySFA==}
-
-  sdp-transform@3.0.0:
-    resolution: {integrity: sha512-gfYVRGxjHkGF2NPeUWHw5u6T/KGFtS5/drPms73gaSuMaVHKCY3lpLnGDfswVQO0kddeePoti09AwhYP4zA8dQ==}
-    hasBin: true
 
   shell-quote@1.12.0:
     resolution: {integrity: sha512-PcByqNyT/38F2kDNi006HAMRJaULuBzq/FOsw3qdZvX/GA9W/jamDaRskgHjubHiftXK5sIFxLNkvrXUwcof6Q==}
@@ -2964,18 +2875,6 @@ snapshots:
       '@babel/core': 8.1.0
       '@babel/helper-plugin-utils': 8.0.1(@babel/core@8.1.0)
 
-  '@babel/plugin-proposal-decorators@8.0.2(@babel/core@8.1.0)':
-    dependencies:
-      '@babel/core': 8.1.0
-      '@babel/helper-create-class-features-plugin': 8.0.6(@babel/core@8.1.0)
-      '@babel/helper-plugin-utils': 8.0.1(@babel/core@8.1.0)
-      '@babel/plugin-syntax-decorators': 8.0.1(@babel/core@8.1.0)
-
-  '@babel/plugin-syntax-decorators@8.0.1(@babel/core@8.1.0)':
-    dependencies:
-      '@babel/core': 8.1.0
-      '@babel/helper-plugin-utils': 8.0.1(@babel/core@8.1.0)
-
   '@babel/plugin-syntax-typescript@8.0.3(@babel/core@8.1.0)':
     dependencies:
       '@babel/core': 8.1.0
@@ -3222,12 +3121,6 @@ snapshots:
       '@babel/core': 8.1.0
       '@babel/helper-plugin-utils': 8.0.1(@babel/core@8.1.0)
 
-  '@babel/plugin-transform-runtime@8.0.6(@babel/core@8.1.0)':
-    dependencies:
-      '@babel/core': 8.1.0
-      '@babel/helper-module-imports': 8.0.0
-      '@babel/helper-plugin-utils': 8.0.1(@babel/core@8.1.0)
-
   '@babel/plugin-transform-shorthand-properties@8.0.1(@babel/core@8.1.0)':
     dependencies:
       '@babel/core': 8.1.0
@@ -3371,8 +3264,6 @@ snapshots:
       '@babel/helper-validator-option': 8.0.0
       '@babel/plugin-transform-modules-commonjs': 8.0.1(@babel/core@8.1.0)
       '@babel/plugin-transform-typescript': 8.0.6(@babel/core@8.1.0)
-
-  '@babel/runtime@8.1.0': {}
 
   '@babel/template@8.0.0':
     dependencies:
@@ -3843,8 +3734,6 @@ snapshots:
 
   '@types/estree@1.0.9': {}
 
-  '@types/events@3.0.3': {}
-
   '@types/gensync@1.0.5': {}
 
   '@types/glob-to-regexp@0.4.4': {}
@@ -3870,8 +3759,6 @@ snapshots:
   '@types/node@22.20.5':
     dependencies:
       undici-types: 6.21.0
-
-  '@types/sdp-transform@3.0.0': {}
 
   '@types/stack-utils@2.0.3': {}
 
@@ -4221,8 +4108,6 @@ snapshots:
 
   import-meta-resolve@4.2.0: {}
 
-  is-network-error@1.3.2: {}
-
   jest-diff@30.5.2:
     dependencies:
       '@jest/diff-sequences': 30.5.0
@@ -4356,8 +4241,6 @@ snapshots:
 
   lodash.debounce@4.0.8: {}
 
-  loglevel@1.9.2: {}
-
   lru-cache@11.5.3: {}
 
   lunr@2.3.9: {}
@@ -4381,16 +4264,9 @@ snapshots:
       punycode.js: 2.3.1
       uc.micro: 2.1.0
 
-  matrix-events-sdk@0.0.1: {}
-
   matrix-mock-request@2.6.0:
     dependencies:
       expect: 30.5.2
-
-  matrix-widget-api@1.20.0:
-    dependencies:
-      '@types/events': 3.0.3
-      events: 3.3.0
 
   mdurl@2.1.0: {}
 
@@ -4519,10 +4395,6 @@ snapshots:
       '@oxlint/binding-win32-x64-msvc': 1.92.0
       oxlint-tsgolint: 7.0.2006
 
-  p-retry@9.0.0:
-    dependencies:
-      is-network-error: 1.3.2
-
   package-manager-detector@1.9.0: {}
 
   path-scurry@3.0.0:
@@ -4550,8 +4422,6 @@ snapshots:
       ansi-styles: 5.2.0
 
   punycode.js@2.3.1: {}
-
-  re2js@2.9.1: {}
 
   react-is@18.3.1: {}
 
@@ -4608,8 +4478,6 @@ snapshots:
   rxjs@7.8.2:
     dependencies:
       tslib: 2.8.1
-
-  sdp-transform@3.0.0: {}
 
   shell-quote@1.12.0: {}
 

@@ -16,7 +16,6 @@ limitations under the License.
 
 import type { IMegolmSessionData } from "../@types/crypto.ts";
 import type { ToDeviceBatch, ToDevicePayload } from "../models/ToDeviceMessage.ts";
-import { type Room } from "../models/room.ts";
 import { type DeviceMap } from "../models/device.ts";
 import { type UIAuthCallback } from "../interactive-auth.ts";
 import { type PassphraseInfo, type SecretStorageKey, type SecretStorageKeyDescription } from "../secret-storage.ts";
@@ -86,11 +85,6 @@ export interface CryptoApi {
     globalBlacklistUnverifiedDevices: boolean;
 
     /**
-     * The {@link DeviceIsolationMode} mode to use.
-     */
-    setDeviceIsolationMode(isolationMode: DeviceIsolationMode): void;
-
-    /**
      * Return the current version of the crypto module.
      * For example: `Rust SDK ${versions.matrix_sdk_crypto} (${versions.git_sha}), Vodozemac ${versions.vodozemac}`.
      * @returns the formatted version
@@ -120,14 +114,6 @@ export interface CryptoApi {
      * Check if we believe the given room supports encrypted state events.
      */
     isStateEncryptionEnabledInRoom(roomId: string): Promise<boolean>;
-
-    /**
-     * Perform any background tasks that can be done before a message is ready to
-     * send, in order to speed up sending of the message.
-     *
-     * @param room - the room the event is in
-     */
-    prepareToEncrypt(room: Room): void;
 
     /**
      * Discard any existing megolm session for the given room.
@@ -222,60 +208,12 @@ export interface CryptoApi {
     getUserDeviceInfo(userIds: string[], downloadUncached?: boolean): Promise<DeviceMap>;
 
     /**
-     * Set whether to trust other user's signatures of their devices.
-     *
-     * If false, devices will only be considered 'verified' if we have
-     * verified that device individually (effectively disabling cross-signing).
-     *
-     * `true` by default.
-     *
-     * @param val - the new value
-     */
-    setTrustCrossSignedDevices(val: boolean): void;
-
-    /**
-     * Return whether we trust other user's signatures of their devices.
-     *
-     * @see {@link CryptoApi.setTrustCrossSignedDevices}
-     *
-     * @returns `true` if we trust cross-signed devices, otherwise `false`.
-     */
-    getTrustCrossSignedDevices(): boolean;
-
-    /**
      * Get the verification status of a given user.
      *
      * @param userId - The ID of the user to check.
      *
      */
     getUserVerificationStatus(userId: string): Promise<UserVerificationStatus>;
-
-    /**
-     * "Pin" the current identity of the given user, accepting it as genuine.
-     *
-     * This is useful if the user has changed identity since we first saw them (leading to
-     * {@link UserVerificationStatus.needsUserApproval}), and we are now accepting their new identity.
-     *
-     * Throws an error if called on our own user ID, or on a user ID that we don't have an identity for.
-     */
-    pinCurrentUserIdentity(userId: string): Promise<void>;
-
-    /**
-     * Remove the requirement for this identity to be verified, and pin it.
-     *
-     * This is useful if the user was previously verified but is not anymore
-     * ({@link UserVerificationStatus.wasCrossSigningVerified}) and it is not possible to verify him again now.
-     */
-    withdrawVerificationRequirement(userId: string): Promise<void>;
-
-    /**
-     * Get the given user's public cross-signing keys, if they have published any, and we have fetched them to
-     * our store.
-     *
-     * Normally this is only useful to applications as debug info, since the SDK handles keeping track of a
-     * user's identity, and whether their devices are verified.
-     */
-    getUserCrossSigningKeys(userId: string): Promise<Partial<CrossSigningKeys> | null>;
 
     /**
      * Get the verification status of a given device.
@@ -287,53 +225,6 @@ export interface CryptoApi {
      *     encryption); otherwise the verification status of the device.
      */
     getDeviceVerificationStatus(userId: string, deviceId: string): Promise<DeviceVerificationStatus | null>;
-
-    /**
-     * Mark the given device as locally verified.
-     *
-     * Marking a device as locally verified has much the same effect as completing the verification dance, or receiving
-     * a cross-signing signature for it.
-     *
-     * @param userId - owner of the device
-     * @param deviceId - unique identifier for the device.
-     * @param verified - whether to mark the device as verified. Defaults to 'true'.
-     *
-     * @throws an error if the device is unknown, or has not published any encryption keys.
-     */
-    setDeviceVerified(userId: string, deviceId: string, verified?: boolean): Promise<void>;
-
-    /**
-     * Mark the given device as locally blocked, or lift the block.
-     *
-     * Blocked devices do not receive any room keys from this device, so they cannot decrypt messages sent from here
-     * afterwards. The state is local to this device (it is not shared with the user's other devices or the server).
-     *
-     * A device has a single local trust state: blocking a locally verified device replaces its verified state, and
-     * {@link CryptoApi.setDeviceVerified} (with either value) replaces the blocked state. Un-blocking leaves the
-     * device unverified.
-     *
-     * @param userId - owner of the device
-     * @param deviceId - unique identifier for the device.
-     * @param blocked - whether to block the device. Defaults to 'true'.
-     *
-     * @throws an error if the device is unknown, or has not published any encryption keys.
-     */
-    setDeviceBlocked(userId: string, deviceId: string, blocked?: boolean): Promise<void>;
-
-    /**
-     * Cross-sign one of our own devices.
-     *
-     * This will create a signature for the device using our self-signing key, and publish that signature.
-     * Cross-signing a device indicates, to our other devices and to other users, that we have verified that it really
-     * belongs to us.
-     *
-     * Requires that cross-signing has been set up on this device (normally by calling {@link bootstrapCrossSigning}).
-     *
-     * *Note*: Do not call this unless you have verified, somehow, that the device is genuine!
-     *
-     * @param deviceId - ID of the device to be signed.
-     */
-    crossSignDevice(deviceId: string): Promise<void>;
 
     /**
      * Checks whether cross signing:
@@ -350,22 +241,6 @@ export interface CryptoApi {
      * @throws May throw {@link matrix.ClientStoppedError} if the `MatrixClient` is stopped before or during the call.
      */
     isCrossSigningReady(): Promise<boolean>;
-
-    /**
-     * Get the ID of one of the user's cross-signing keys, if both private and matching
-     * public parts of that key are available (ie. cached in the local crypto store).
-     *
-     * The public part may not be available if a `/keys/query` request has not yet been
-     * performed, or if the device that created the keys failed to publish them.
-     *
-     * If either part of the keypair is not available, this will return `null`.
-     *
-     * @param type - The type of key to get the ID of.  One of `CrossSigningKey.Master`, `CrossSigningKey.SelfSigning`,
-     *     or `CrossSigningKey.UserSigning`.  Defaults to `CrossSigningKey.Master`.
-     *
-     * @returns If cross-signing has been initialised on this device, the ID of the given key. Otherwise, null
-     */
-    getCrossSigningKeyId(type?: CrossSigningKey): Promise<string | null>;
 
     /**
      * Bootstrap cross-signing by creating keys if needed.
@@ -473,25 +348,6 @@ export interface CryptoApi {
         payload: ToDevicePayload,
     ): Promise<ToDeviceBatch>;
 
-    /**
-     * Reset the encryption of the user by going through the following steps:
-     * - Remove the dehydrated device and stop the periodic creation of dehydrated devices.
-     * - Disable backing up room keys and delete any existing backups.
-     * - Remove the default secret storage key from the account data (ie: the recovery key).
-     * - Reset the cross-signing keys.
-     * - Create a new key backup.
-     *
-     * Note that the dehydrated device will be removed, but will not be replaced
-     * and it will not schedule creating new dehydrated devices.  To do this,
-     * {@link startDehydration} should be called after a new secret storage key
-     * is created.
-     *
-     * @param authUploadDeviceSigningKeys - Callback to authenticate the upload of device signing keys.
-     *      Used when resetting the cross signing keys.
-     *      See {@link BootstrapCrossSigningOpts#authUploadDeviceSigningKeys}.
-     */
-    resetEncryption(authUploadDeviceSigningKeys: UIAuthCallback<void>): Promise<void>;
-
     ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////
     //
     // Device/User verification
@@ -575,17 +431,6 @@ export interface CryptoApi {
     getSessionBackupPrivateKey(): Promise<Uint8Array | null>;
 
     /**
-     * Store the backup decryption key.
-     *
-     * This should be called if the client has received the key from another device via secret sharing (gossiping).
-     * It is the responsability of the caller to check that the decryption key is valid for the given backup version.
-     *
-     * @param key - the backup decryption key
-     * @param version - the backup version corresponding to this decryption key
-     */
-    storeSessionBackupPrivateKey(key: Uint8Array, version: string): Promise<void>;
-
-    /**
      * Attempt to fetch the backup decryption key from secret storage.
      *
      * If the key is found in secret storage, checks it against the latest backup on the server;
@@ -650,15 +495,6 @@ export interface CryptoApi {
     resetKeyBackup(): Promise<void>;
 
     /**
-     * Disables server-side key storage and deletes server-side backups.
-     *  * Deletes the current key backup version, if any (but not any previous versions).
-     *  * Disables 4S, deleting the info for the default key, the default key pointer itself and any
-     *    known 4S data (cross-signing keys and the megolm key backup key).
-     *  * Deletes any dehydrated devices.
-     */
-    disableKeyStorage(): Promise<void>;
-
-    /**
      * Deletes the given key backup.
      *
      * @param version - The backup version to delete.
@@ -683,17 +519,6 @@ export interface CryptoApi {
      * @param opts
      */
     restoreKeyBackup(opts?: KeyBackupRestoreOpts): Promise<KeyBackupRestoreResult>;
-
-    /**
-     * Restores a key backup using a passphrase.
-     * The decoded key (derived from the passphrase) is stored locally by calling {@link CryptoApi#storeSessionBackupPrivateKey}.
-     *
-     * @param passphrase - The passphrase to use to restore the key backup.
-     * @param opts
-     *
-     * @deprecated Deriving a backup key from a passphrase is not part of the matrix spec. Instead, a random key is generated and stored/shared via 4S.
-     */
-    restoreKeyBackupWithPassphrase(passphrase: string, opts?: KeyBackupRestoreOpts): Promise<KeyBackupRestoreResult>;
 
     ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////
     //
@@ -922,7 +747,7 @@ export class UserVerificationStatus {
     /** @internal */
     public constructor(
         private readonly crossSigningVerified: boolean,
-        private readonly crossSigningVerifiedBefore: boolean,
+        crossSigningVerifiedBefore: boolean,
         known: boolean,
         needsUserApproval: boolean = false,
     ) {
@@ -942,23 +767,6 @@ export class UserVerificationStatus {
      */
     public isCrossSigningVerified(): boolean {
         return this.crossSigningVerified;
-    }
-
-    /**
-     * @returns true if we ever verified this user before (at least for
-     * the history of verifications observed by this device).
-     */
-    public wasCrossSigningVerified(): boolean {
-        return this.crossSigningVerifiedBefore;
-    }
-
-    /**
-     * @returns true if this user's key is trusted on first use
-     *
-     * @deprecated No longer supported, with the Rust crypto stack.
-     */
-    public isTofu(): boolean {
-        return false;
     }
 }
 

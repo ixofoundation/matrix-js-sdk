@@ -15,30 +15,30 @@ limitations under the License.
 */
 
 // Types for MSC3488 - m.location: Extending events with location data
-import { type EitherAnd } from "matrix-events-sdk";
 
 import { UnstableValue } from "../NamespacedValue.ts";
 import { type M_TEXT } from "./extensible_events.ts";
+import { type EitherAnd } from "./common.ts";
 
 export enum LocationAssetType {
     Self = "m.self",
     Pin = "m.pin",
 }
 
-export const M_ASSET = new UnstableValue("m.asset", "org.matrix.msc3488.asset");
+export const M_ASSET = /*#__PURE__*/ new UnstableValue("m.asset", "org.matrix.msc3488.asset");
 export type MAssetContent = { type: LocationAssetType };
 /**
  * The event definition for an m.asset event (in content)
  */
 export type MAssetEvent = EitherAnd<{ [M_ASSET.name]: MAssetContent }, { [M_ASSET.altName]: MAssetContent }>;
 
-export const M_TIMESTAMP = new UnstableValue("m.ts", "org.matrix.msc3488.ts");
+export const M_TIMESTAMP = /*#__PURE__*/ new UnstableValue("m.ts", "org.matrix.msc3488.ts");
 /**
  * The event definition for an m.ts event (in content)
  */
 export type MTimestampEvent = EitherAnd<{ [M_TIMESTAMP.name]: number }, { [M_TIMESTAMP.altName]: number }>;
 
-export const M_LOCATION = new UnstableValue("m.location", "org.matrix.msc3488.location");
+export const M_LOCATION = /*#__PURE__*/ new UnstableValue("m.location", "org.matrix.msc3488.location");
 
 export type MLocationContent = {
     uri: string;

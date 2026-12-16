@@ -14,8 +14,6 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-import { type EitherAnd } from "matrix-events-sdk";
-
 import { NamespacedValue, UnstableValue } from "../NamespacedValue.ts";
 import {
     type PolicyRuleEventContent,
@@ -39,9 +37,8 @@ import {
     type SpaceParentEventContent,
 } from "./state_events.ts";
 import { type IGroupCallRoomMemberState, type IGroupCallRoomState } from "../webrtc/groupCall.ts";
-import { type MSC3089EventContent } from "../models/MSC3089Branch.ts";
 import { type M_BEACON, type M_BEACON_INFO, type MBeaconEventContent, type MBeaconInfoEventContent } from "./beacon.ts";
-import { type EmptyObject } from "./common.ts";
+import { type EitherAnd, type EmptyObject } from "./common.ts";
 import { type ReactionEventContent, type RoomMessageEventContent, type StickerEventContent } from "./events.ts";
 import {
     type MCallAnswer,
@@ -218,35 +215,49 @@ export const ToDeviceMessageId = "org.matrix.msgid";
  * room purpose. Note that this reference is UNSTABLE and subject to breaking changes,
  * including its eventual removal.
  */
-export const UNSTABLE_MSC3088_PURPOSE = new UnstableValue("m.room.purpose", "org.matrix.msc3088.purpose");
+export const UNSTABLE_MSC3088_PURPOSE = /*#__PURE__*/ new UnstableValue("m.room.purpose", "org.matrix.msc3088.purpose");
 
 /**
  * Enabled flag for an [MSC3088](https://github.com/matrix-org/matrix-doc/pull/3088)
  * room purpose. Note that this reference is UNSTABLE and subject to breaking changes,
  * including its eventual removal.
  */
-export const UNSTABLE_MSC3088_ENABLED = new UnstableValue("m.enabled", "org.matrix.msc3088.enabled");
+export const UNSTABLE_MSC3088_ENABLED = /*#__PURE__*/ new UnstableValue("m.enabled", "org.matrix.msc3088.enabled");
 
 /**
  * Subtype for an [MSC3089](https://github.com/matrix-org/matrix-doc/pull/3089) space-room.
  * Note that this reference is UNSTABLE and subject to breaking changes, including its
  * eventual removal.
  */
-export const UNSTABLE_MSC3089_TREE_SUBTYPE = new UnstableValue("m.data_tree", "org.matrix.msc3089.data_tree");
+export const UNSTABLE_MSC3089_TREE_SUBTYPE = /*#__PURE__*/ new UnstableValue(
+    "m.data_tree",
+    "org.matrix.msc3089.data_tree",
+);
+
+/**
+ * Content of an [MSC3089](https://github.com/matrix-org/matrix-doc/pull/3089) branch state event.
+ * (ixo fork: moved here from the removed models/MSC3089Branch.ts; the file tree classes were removed.)
+ */
+export interface MSC3089EventContent {
+    active?: boolean;
+    name?: string;
+    locked?: boolean;
+    version?: number;
+}
 
 /**
  * Leaf type for an event in a [MSC3089](https://github.com/matrix-org/matrix-doc/pull/3089) space-room.
  * Note that this reference is UNSTABLE and subject to breaking changes, including its
  * eventual removal.
  */
-export const UNSTABLE_MSC3089_LEAF = new UnstableValue("m.leaf", "org.matrix.msc3089.leaf");
+export const UNSTABLE_MSC3089_LEAF = /*#__PURE__*/ new UnstableValue("m.leaf", "org.matrix.msc3089.leaf");
 
 /**
  * Branch (Leaf Reference) type for the index approach in a
  * [MSC3089](https://github.com/matrix-org/matrix-doc/pull/3089) space-room. Note that this reference is
  * UNSTABLE and subject to breaking changes, including its eventual removal.
  */
-export const UNSTABLE_MSC3089_BRANCH = new UnstableValue("m.branch", "org.matrix.msc3089.branch");
+export const UNSTABLE_MSC3089_BRANCH = /*#__PURE__*/ new UnstableValue("m.branch", "org.matrix.msc3089.branch");
 
 /**
  * Marker event type to point back at imported historical content in a room. See
@@ -254,13 +265,13 @@ export const UNSTABLE_MSC3089_BRANCH = new UnstableValue("m.branch", "org.matrix
  * Note that this reference is UNSTABLE and subject to breaking changes,
  * including its eventual removal.
  */
-export const UNSTABLE_MSC2716_MARKER = new UnstableValue("m.room.marker", "org.matrix.msc2716.marker");
+export const UNSTABLE_MSC2716_MARKER = /*#__PURE__*/ new UnstableValue("m.room.marker", "org.matrix.msc2716.marker");
 
 /**
  * Name of the request property for relation based redactions.
  * {@link https://github.com/matrix-org/matrix-spec-proposals/pull/3912}
  */
-export const MSC3912_RELATION_BASED_REDACTIONS_PROP = new UnstableValue(
+export const MSC3912_RELATION_BASED_REDACTIONS_PROP = /*#__PURE__*/ new UnstableValue(
     "with_rel_types",
     "org.matrix.msc3912.with_relations",
 );
@@ -287,7 +298,7 @@ export const MSC3912_RELATION_BASED_REDACTIONS_PROP = new UnstableValue(
  * }
  * ```
  */
-export const UNSTABLE_ELEMENT_FUNCTIONAL_USERS = new UnstableValue(
+export const UNSTABLE_ELEMENT_FUNCTIONAL_USERS = /*#__PURE__*/ new UnstableValue(
     "io.element.functional_members",
     "io.element.functional_members",
 );
@@ -298,28 +309,31 @@ export const UNSTABLE_ELEMENT_FUNCTIONAL_USERS = new UnstableValue(
  *
  * @experimental
  */
-export const EVENT_VISIBILITY_CHANGE_TYPE = new UnstableValue("m.visibility", "org.matrix.msc3531.visibility");
+export const EVENT_VISIBILITY_CHANGE_TYPE = /*#__PURE__*/ new UnstableValue(
+    "m.visibility",
+    "org.matrix.msc3531.visibility",
+);
 
 /**
  * https://github.com/matrix-org/matrix-doc/pull/3881
  *
  * @experimental
  */
-export const PUSHER_ENABLED = new UnstableValue("enabled", "org.matrix.msc3881.enabled");
+export const PUSHER_ENABLED = /*#__PURE__*/ new UnstableValue("enabled", "org.matrix.msc3881.enabled");
 
 /**
  * https://github.com/matrix-org/matrix-doc/pull/3881
  *
  * @experimental
  */
-export const PUSHER_DEVICE_ID = new UnstableValue("device_id", "org.matrix.msc3881.device_id");
+export const PUSHER_DEVICE_ID = /*#__PURE__*/ new UnstableValue("device_id", "org.matrix.msc3881.device_id");
 
 /**
  * https://github.com/matrix-org/matrix-doc/pull/3890
  *
  * @experimental
  */
-export const LOCAL_NOTIFICATION_SETTINGS_PREFIX = new UnstableValue(
+export const LOCAL_NOTIFICATION_SETTINGS_PREFIX = /*#__PURE__*/ new UnstableValue(
     "m.local_notification_settings",
     "org.matrix.msc3890.local_notification_settings",
 );
@@ -329,14 +343,17 @@ export const LOCAL_NOTIFICATION_SETTINGS_PREFIX = new UnstableValue(
  *
  * @experimental
  */
-export const UNSIGNED_THREAD_ID_FIELD = new UnstableValue("thread_id", "org.matrix.msc4023.thread_id");
+export const UNSIGNED_THREAD_ID_FIELD = /*#__PURE__*/ new UnstableValue("thread_id", "org.matrix.msc4023.thread_id");
 
 /**
  * https://github.com/matrix-org/matrix-spec-proposals/pull/4115
  *
  * @experimental
  */
-export const UNSIGNED_MEMBERSHIP_FIELD = new NamespacedValue("membership", "io.element.msc4115.membership");
+export const UNSIGNED_MEMBERSHIP_FIELD = /*#__PURE__*/ new NamespacedValue(
+    "membership",
+    "io.element.msc4115.membership",
+);
 
 /**
  * Mapped type from event type to content type for all specified non-state room events.

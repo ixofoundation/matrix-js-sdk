@@ -25,6 +25,8 @@ import {
     MAX_STICKY_DURATION_MS,
 } from "../../../src/models/event";
 import { emitPromise } from "../../test-utils/test-utils";
+import { type Thread, ThreadEvent } from "../../../src/models/thread";
+import { TypedEventEmitter } from "../../../src/models/typed-event-emitter";
 import {
     type IAnnotatedPushRule,
     type IStickyEvent,
@@ -42,47 +44,6 @@ import {
 } from "../../../src/common-crypto/CryptoBackend";
 
 describe("MatrixEvent", () => {
-    it("should create copies of itself", () => {
-        const a = new MatrixEvent({
-            type: "com.example.test",
-            content: {
-                isTest: true,
-                num: 42,
-            },
-        });
-
-        const clone = a.toSnapshot();
-        expect(clone).toBeDefined();
-        expect(clone).not.toBe(a);
-        expect(clone.event).not.toBe(a.event);
-        expect(clone.event).toMatchObject(a.event);
-
-        // The other properties we're not super interested in, honestly.
-    });
-
-    it("should compare itself to other events using json", () => {
-        const a = new MatrixEvent({
-            type: "com.example.test",
-            content: {
-                isTest: true,
-                num: 42,
-            },
-        });
-        const b = new MatrixEvent({
-            type: "com.example.test______B",
-            content: {
-                isTest: true,
-                num: 42,
-            },
-        });
-        expect(a.isEquivalentTo(b)).toBe(false);
-        expect(a.isEquivalentTo(a)).toBe(true);
-        expect(b.isEquivalentTo(a)).toBe(false);
-        expect(b.isEquivalentTo(b)).toBe(true);
-        expect(a.toSnapshot().isEquivalentTo(a)).toBe(true);
-        expect(a.toSnapshot().isEquivalentTo(b)).toBe(false);
-    });
-
     describe("redaction", () => {
         it("should prune clearEvent when being redacted", () => {
             const ev = createEvent("$event1:server", "Test");
@@ -689,6 +650,65 @@ describe("MatrixEvent", () => {
             expect(event.unstableStickyExpiresAt).toBeUndefined();
         },
     );
+
+    // The event's own re-emitter is created on first use (ixo fork): thread updates must still be re-emitted by the
+    // event, and only for its current thread.
+    describe("setThread re-emits ThreadEvent.Update", () => {
+        const makeThread = (id: string): Thread =>
+            Object.assign(new TypedEventEmitter<string, any>(), { id }) as unknown as Thread;
+        const makeEvent = (stateKey?: string): MatrixEvent =>
+            new MatrixEvent({
+                event_id: "$reply",
+                type: "m.room.message",
+                content: {},
+                sender: "@alice:example.org",
+                ...(stateKey === undefined ? {} : { state_key: stateKey }),
+            });
+
+        it("follows the current thread", () => {
+            const event = makeEvent();
+            const seen: unknown[][] = [];
+            event.on(ThreadEvent.Update, (...args: unknown[]) => seen.push(args));
+            const t1 = makeThread("$t1");
+            const t2 = makeThread("$t2");
+
+            t1.emit(ThreadEvent.Update, t1);
+            expect(seen).toEqual([]);
+
+            event.setThread(t1);
+            expect(event.getThread()).toBe(t1);
+            t1.emit(ThreadEvent.Update, t1);
+            expect(seen).toEqual([[t1, t1]]);
+
+            event.setThread(t2);
+            t1.emit(ThreadEvent.Update, t1);
+            t2.emit(ThreadEvent.Update, t2);
+            expect(seen).toEqual([
+                [t1, t1],
+                [t2, t2],
+            ]);
+            expect(t1.listenerCount(ThreadEvent.Update)).toBe(0);
+
+            event.setThread(undefined);
+            t2.emit(ThreadEvent.Update, t2);
+            expect(seen.length).toBe(2);
+            expect(t2.listenerCount(ThreadEvent.Update)).toBe(0);
+
+            // setting the same thread twice re-emits once
+            event.setThread(t1);
+            event.setThread(t1);
+            t1.emit(ThreadEvent.Update, t1);
+            expect(seen.length).toBe(3);
+        });
+
+        it("ignores state events", () => {
+            const event = makeEvent("");
+            const t1 = makeThread("$t1");
+            event.setThread(t1);
+            expect(event.getThread()).toBeUndefined();
+            expect(t1.listenerCount(ThreadEvent.Update)).toBe(0);
+        });
+    });
 });
 
 describe("isValidStickyDuration", () => {

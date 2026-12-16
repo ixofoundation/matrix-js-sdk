@@ -20,9 +20,14 @@ import type { Room } from "../models/room.ts";
 import { EventTimeline } from "../models/event-timeline.ts";
 import { EventType, RelationType } from "../@types/event.ts";
 import { CallMembership } from "./CallMembership.ts";
-import { type CallMembershipIdentityParts } from "./EncryptionManager.ts";
 import { isLeftMembershipContent } from "./membershipData/index.ts";
 import { isSlotOpen, slotIdToDescription } from "./utils.ts";
+
+/**
+ * The parts of a {@link CallMembership} that identify a participant.
+ * (ixo fork: moved here from the removed EncryptionManager.ts.)
+ */
+export type CallMembershipIdentityParts = Pick<CallMembership, "userId" | "deviceId" | "memberId">;
 
 export type EncryptionKeyMapKey = string;
 

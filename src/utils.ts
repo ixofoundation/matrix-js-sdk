@@ -18,15 +18,17 @@ limitations under the License.
  * This is an internal module.
  */
 
-import unhomoglyph from "unhomoglyph";
-import promiseRetry from "p-retry";
-
-import { type IEvent, type MatrixEvent } from "./models/event.ts";
-import { M_TIMESTAMP } from "./@types/location.ts";
-import { ReceiptType } from "./@types/read_receipts.ts";
+import { type IEvent } from "./models/event.ts";
 import { type BaseLogger } from "./logger.ts";
+import { removeHiddenChars } from "./utils/homoglyph.ts";
 
-const interns = new Map<string, string>();
+// Dependency-free helpers live in a leaf module so that the IndexedDB store worker can use them without the
+// homoglyph table. Re-exported here so that their public names do not move.
+export { deepCopy, isSupportedReceiptType, MapWithDefault, promiseTry, recursiveMapToObject } from "./utils/leaf.ts";
+// Look-alike folding without the `unhomoglyph` package; see the module for details.
+export { removeHiddenChars } from "./utils/homoglyph.ts";
+
+const interns = /*#__PURE__*/ new Map<string, string>();
 
 /**
  * Internalises a string, reusing a known pointer or storing the pointer
@@ -75,18 +77,6 @@ export function encodeParams(params: QueryDict, urlSearchParams?: URLSearchParam
 }
 
 export type QueryDict = Record<string, string[] | string | number | boolean | undefined>;
-
-/**
- * Replace a stable parameter with the unstable naming for params
- */
-export function replaceParam(stable: string, unstable: string, dict: QueryDict): QueryDict {
-    const result = {
-        ...dict,
-        [unstable]: dict[stable],
-    };
-    delete result[stable];
-    return result;
-}
 
 /**
  * Decode a query string in `application/x-www-form-urlencoded` format.
@@ -181,16 +171,6 @@ export function checkObjectHasKeys(obj: object, keys: string[]): void {
             throw new Error("Missing required key: " + key);
         }
     }
-}
-
-/**
- * Deep copy the given object. The object MUST NOT have circular references and
- * MUST NOT have functions.
- * @param obj - The object to deep copy.
- * @returns A copy of the object without any references to the original.
- */
-export function deepCopy<T>(obj: T): T {
-    return JSON.parse(JSON.stringify(obj));
 }
 
 /**
@@ -316,19 +296,6 @@ export function isNumber(value: any): value is number {
 }
 
 /**
- * Removes zero width chars, diacritics and whitespace from the string
- * Also applies an unhomoglyph on the string, to prevent similar looking chars
- * @param str - the string to remove hidden characters from
- * @returns a string with the hidden characters removed
- */
-export function removeHiddenChars(str: string): string {
-    if (typeof str === "string") {
-        return unhomoglyph(str.normalize("NFD").replace(removeHiddenCharsRegex, ""));
-    }
-    return "";
-}
-
-/**
  * Extracts the server name from a Matrix user ID.
  *
  * @param userId - The Matrix user ID.
@@ -361,42 +328,18 @@ export function normalize(str: string): string {
     );
 }
 
-// Regex matching bunch of unicode control characters and otherwise misleading/invisible characters.
-// Includes:
-// various width spaces U+2000 - U+200D
-// LTR and RTL marks U+200E and U+200F
-// LTR/RTL and other directional formatting marks U+202A - U+202F
-// Arabic Letter RTL mark U+061C
-// Combining characters U+0300 - U+036F
-// Zero width no-break space (BOM) U+FEFF
-// Blank/invisible characters (U2800, U2062-U2063)
-// eslint-disable-next-line no-misleading-character-class
-const removeHiddenCharsRegex = /[\u2000-\u200F\u202A-\u202F\u0300-\u036F\uFEFF\u061C\u2800\u2062-\u2063\s]/g;
-
 export function escapeRegExp(string: string): string {
     return string.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 /**
- * Longest glob pattern we will compile. Patterns come from untrusted data (push rules, remote policy
- * list events) and compile to backtracking wildcards, so an unbounded one is a DoS vector.
+ * Longest glob pattern we will compile. Patterns come from untrusted data (push rules), so an unbounded
+ * one is a DoS vector; longer patterns never match (see `compileGlob` in `utils/glob.ts`).
  * 255 bytes is the spec's maximum length for
  * {@link https://spec.matrix.org/v1.18/appendices/#user-identifiers | user IDs} and
  * {@link https://spec.matrix.org/v1.18/appendices/#room-aliases | room aliases}.
  */
 export const MAX_GLOB_PATTERN_LENGTH = 255;
-
-/**
- * Converts Matrix glob-style string to a regular expression
- * https://spec.matrix.org/v1.18/appendices/#glob-style-matching
- * @param glob - Matrix glob-style string, at most {@link MAX_GLOB_PATTERN_LENGTH} characters
- * @returns regular expression, or one which never matches if the pattern was too long
- */
-export function globToRegexp(glob: string): string {
-    if (glob.length > MAX_GLOB_PATTERN_LENGTH) return "[^\\s\\S]"; // valid in RegExp and RE2, but never matches
-    // `**` is equivalent to `*`; collapsing runs stops an all-wildcard pattern expanding into one `.*` per character
-    return escapeRegExp(glob.replace(/\*+/g, "*")).replace(/\\\*/g, ".*").replace(/\\\?/g, ".");
-}
 
 export function ensureNoTrailingSlash(url: string): string;
 export function ensureNoTrailingSlash(url: undefined): undefined;
@@ -475,10 +418,6 @@ export async function promiseMapSeries<T>(
     }
 }
 
-export function promiseTry<T>(fn: () => T | Promise<T>): Promise<T> {
-    return Promise.resolve(fn());
-}
-
 // Creates and awaits all promises, running no more than `chunkSize` at the same time
 export async function chunkPromises<T>(fns: (() => Promise<T>)[], chunkSize: number): Promise<T[]> {
     const results: T[] = [];
@@ -486,35 +425,6 @@ export async function chunkPromises<T>(fns: (() => Promise<T>)[], chunkSize: num
         results.push(...(await Promise.all(fns.slice(i, i + chunkSize).map((fn) => fn()))));
     }
     return results;
-}
-
-/**
- * Retries the function until it succeeds or is interrupted. The given function must return
- * a promise which throws/rejects on error, otherwise the retry will assume the request
- * succeeded. The promise chain returned will contain the successful promise. The given function
- * should always return a new promise.
- * @param promiseFn - The function to call to get a fresh promise instance. Takes an
- * attempt count as an argument, for logging/debugging purposes.
- * @param shouldRetry - Optional function which is called with the error the latest rejection from promiseFn,
- * retrying will ba aborted if this return false.
- * @returns The promise for the retried operation.
- */
-export function simpleRetryOperation<T>(
-    promiseFn: (attempt: number) => Promise<T>,
-    shouldRetry?: (e: unknown) => boolean,
-): Promise<T> {
-    return promiseRetry(
-        (attempt: number) => {
-            return promiseFn(attempt);
-        },
-        {
-            retries: Infinity,
-            shouldRetry: shouldRetry ? ({ error }): boolean => shouldRetry(error) : undefined,
-            factor: 2,
-            minTimeout: 3000, // ms
-            maxTimeout: 15000, // ms
-        },
-    );
 }
 
 // String averaging inspired by https://stackoverflow.com/a/2510816
@@ -526,7 +436,7 @@ export function simpleRetryOperation<T>(
  * The default alphabet used by string averaging in this SDK. This matches
  * all usefully printable ASCII characters (0x20-0x7E, inclusive).
  */
-export const DEFAULT_ALPHABET = ((): string => {
+export const DEFAULT_ALPHABET = /*#__PURE__*/ ((): string => {
     let str = "";
     for (let c = 0x20; c <= 0x7e; c++) {
         str += String.fromCharCode(c);
@@ -707,22 +617,6 @@ export function recursivelyAssign<T1 extends T2, T2 extends Record<string, any>>
     return target;
 }
 
-function getContentTimestampWithFallback(event: MatrixEvent): number {
-    return M_TIMESTAMP.findIn<number>(event.getContent()) ?? -1;
-}
-
-/**
- * Sort events by their content m.ts property
- * Latest timestamp first
- */
-export function sortEventsByLatestContentTimestamp(left: MatrixEvent, right: MatrixEvent): number {
-    return getContentTimestampWithFallback(right) - getContentTimestampWithFallback(left);
-}
-
-export function isSupportedReceiptType(receiptType: string): boolean {
-    return [ReceiptType.Read, ReceiptType.ReadPrivate].includes(receiptType as ReceiptType);
-}
-
 /**
  * Determines whether two maps are equal.
  * @param eq - The equivalence relation to compare values by. Defaults to strict equality.
@@ -734,32 +628,6 @@ export function mapsEqual<K, V>(x: Map<K, V>, y: Map<K, V>, eq = (v1: V, v2: V):
         if (v2 === undefined || !eq(v1, v2)) return false;
     }
     return true;
-}
-
-function processMapToObjectValue(value: any): any {
-    if (value instanceof Map) {
-        // Value is a Map. Recursively map it to an object.
-        return recursiveMapToObject(value);
-    } else if (Array.isArray(value)) {
-        // Value is an Array. Recursively map the value (e.g. to cover Array of Arrays).
-        return value.map((v) => processMapToObjectValue(v));
-    } else {
-        return value;
-    }
-}
-
-/**
- * Recursively converts Maps to plain objects.
- * Also supports sub-lists of Maps.
- */
-export function recursiveMapToObject(map: Map<any, any>): Record<any, any> {
-    const targetMap = new Map();
-
-    for (const [key, value] of map) {
-        targetMap.set(key, processMapToObjectValue(value));
-    }
-
-    return Object.fromEntries(targetMap.entries());
 }
 
 export function unsafeProp(prop: keyof any | undefined): boolean {
@@ -776,22 +644,4 @@ export function safeSet<O extends Record<any, any>, K extends keyof O>(obj: O, p
 
 export function noUnsafeEventProps(event: Partial<IEvent>): boolean {
     return !(unsafeProp(event.room_id) || unsafeProp(event.sender) || unsafeProp(event.event_id));
-}
-
-export class MapWithDefault<K, V> extends Map<K, V> {
-    public constructor(private createDefault: () => V) {
-        super();
-    }
-
-    /**
-     * Returns the value if the key already exists.
-     * If not, it creates a new value under that key using the ctor callback and returns it.
-     */
-    public getOrCreate(key: K): V {
-        if (!this.has(key)) {
-            this.set(key, this.createDefault());
-        }
-
-        return this.get(key)!;
-    }
 }

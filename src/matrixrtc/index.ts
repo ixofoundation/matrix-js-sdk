@@ -33,4 +33,3 @@ export {
     isMyMembership,
     RTC_SLOT_ENCRYPTION_PER_MEMBER,
 } from "./types.ts";
-export { MembershipManagerEvent } from "./IMembershipManager.ts";

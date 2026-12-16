@@ -15,7 +15,8 @@ limitations under the License.
 */
 
 import { type MatrixClient } from "./client.ts";
-import { type IEvent, MatrixEvent, MatrixEventEvent } from "./models/event.ts";
+import { type IEvent, MatrixEvent } from "./models/event.ts";
+import { MatrixEventEvent } from "./models/event-constants.ts";
 import { RelationType } from "./@types/event.ts";
 
 export type EventMapper = (obj: Partial<IEvent>) => MatrixEvent;

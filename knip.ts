@@ -4,22 +4,22 @@ import { type KnipConfig } from "knip";
 process.env.GITHUB_ACTIONS = "1";
 
 export default {
+    // knip takes most entry points from package.json `exports` (`.`, `./types`, `./client`, ...). The `./lib/*`
+    // deep-import patterns do not make every module an entry: their targets are in the git-ignored `lib/`, which knip
+    // does not map back to `src/`. (A `./src/*` pattern would, so the package does not export `src/`: neither app
+    // imports it.) Listed here: entry files knip does not pick up from `exports`, and the deep-import homes the apps
+    // import from that are not entries otherwise.
     entry: [
-        "src/index.ts",
-        "src/types.ts",
+        "scripts/**",
+        // `.` under the `browser` condition and `./worker`
         "src/browser-index.ts",
         "src/indexeddb-worker.ts",
-        "src/crypto-api/index.ts",
-        "src/rendezvous/index.ts",
-        "src/testing.ts",
-        "src/matrix.ts",
-        "src/utils.ts", // not really an entrypoint but we have deprecated `defer` there
-        "scripts/**",
-        // XXX: these should be re-exported by one of the supported exports
+        // `./lib/matrixrtc` (the Portal imports MatrixRTC through `lib/matrixrtc/*`)
         "src/matrixrtc/index.ts",
-        "src/sliding-sync.ts",
-        "src/webrtc/groupCall.ts",
-        "src/webrtc/stats/media/mediaTrackStats.ts",
+        // `lib/utils.js`: public helpers (upstream lists it for the deprecated `defer`)
+        "src/utils.ts",
+        // `lib/webrtc/call`: the Portal imports `CallErrorCode` from there
+        "src/webrtc/call.ts",
     ],
     project: ["**/*.{js,ts}"],
     ignore: ["examples/**"],
@@ -34,6 +34,9 @@ export default {
         "husky",
         // Used in script which only runs in environment with `@octokit/rest` installed
         "@octokit/rest",
+        // The `events` package: only `spec/unit/models/event-emitter.spec.ts` loads it (by path, to compare the SDK's
+        // own `EventEmitter` with it); knip does not see that load.
+        "events",
     ],
     ignoreBinaries: [
         // Used when available by reusable workflow `.github/workflows/release-make.yml`

@@ -25,19 +25,13 @@ import {
     nextString,
     prevString,
     recursiveMapToObject,
-    simpleRetryOperation,
     stringToBase,
-    sortEventsByLatestContentTimestamp,
     safeSet,
     MapWithDefault,
-    globToRegexp,
-    MAX_GLOB_PATTERN_LENGTH,
     escapeRegExp,
     removeHiddenChars,
 } from "../../src/utils";
 import { logger } from "../../src/logger";
-import { mkMessage } from "../test-utils/test-utils";
-import { makeBeaconEvent } from "../test-utils/beacon";
 import { ReceiptType } from "../../src/@types/read_receipts";
 
 describe("utils", function () {
@@ -268,34 +262,6 @@ describe("utils", function () {
             await utils.chunkPromises([fn1, fn2], 1);
             expect(promiseCount).toEqual(2);
         });
-    });
-
-    describe("simpleRetryOperation", () => {
-        it("should retry", async () => {
-            let count = 0;
-            const val = {};
-            const fn = (attempt: any) => {
-                count++;
-
-                // If this expectation fails then it can appear as a test timeout due to
-                // the retry running beyond the test limit.
-                expect(attempt).toEqual(count);
-
-                if (count > 1) {
-                    return Promise.resolve(val);
-                } else {
-                    return Promise.reject(new Error("Iterative failure"));
-                }
-            };
-
-            const ret = await simpleRetryOperation(fn);
-            expect(ret).toBe(val);
-            expect(count).toEqual(2);
-        });
-
-        // We don't test much else of the function because then we're just testing that the
-        // underlying library behaves, which should be tested on its own. Our API surface is
-        // all that concerns us.
     });
 
     describe("DEFAULT_ALPHABET", () => {
@@ -578,33 +544,6 @@ describe("utils", function () {
         });
     });
 
-    describe("sortEventsByLatestContentTimestamp", () => {
-        const roomId = "!room:server";
-        const userId = "@user:server";
-        const eventWithoutContentTimestamp = mkMessage({ room: roomId, user: userId, event: true });
-        // m.beacon events have timestamp in content
-        const beaconEvent1 = makeBeaconEvent(userId, { timestamp: 1648804528557 });
-        const beaconEvent2 = makeBeaconEvent(userId, { timestamp: 1648804528558 });
-        const beaconEvent3 = makeBeaconEvent(userId, { timestamp: 1648804528000 });
-        const beaconEvent4 = makeBeaconEvent(userId, { timestamp: 0 });
-
-        it("sorts events with timestamps as later than events without", () => {
-            expect(
-                [beaconEvent4, eventWithoutContentTimestamp, beaconEvent1].sort(
-                    utils.sortEventsByLatestContentTimestamp,
-                ),
-            ).toEqual([beaconEvent1, beaconEvent4, eventWithoutContentTimestamp]);
-        });
-
-        it("sorts by content timestamps correctly", () => {
-            expect([beaconEvent1, beaconEvent2, beaconEvent3].sort(sortEventsByLatestContentTimestamp)).toEqual([
-                beaconEvent2,
-                beaconEvent1,
-                beaconEvent3,
-            ]);
-        });
-    });
-
     describe("isSupportedReceiptType", () => {
         it("should support m.read", () => {
             expect(utils.isSupportedReceiptType(ReceiptType.Read)).toBeTruthy();
@@ -743,33 +682,6 @@ describe("utils", function () {
             expect(escapeRegExp("[FIT-Connect Zustelldienst \\(Testumgebung\\)]")).toMatchInlineSnapshot(
                 `"\\[FIT-Connect Zustelldienst \\\\\\(Testumgebung\\\\\\)\\]"`,
             );
-        });
-    });
-
-    describe("globToRegexp", () => {
-        it("should not explode when given regexes as globs", () => {
-            const result = globToRegexp("[FIT-Connect Zustelldienst \\(Testumgebung\\)]");
-            expect(result).toMatchInlineSnapshot(`"\\[FIT-Connect Zustelldienst \\\\\\(Testumgebung\\\\\\)\\]"`);
-        });
-
-        it("should collapse runs of wildcards", () => {
-            expect(globToRegexp("a***b")).toEqual("a.*b");
-            expect(globToRegexp("*".repeat(50))).toEqual(".*");
-        });
-
-        it("should return an expression which never matches for an over-long pattern", () => {
-            expect(globToRegexp("a".repeat(MAX_GLOB_PATTERN_LENGTH))).toEqual("a".repeat(MAX_GLOB_PATTERN_LENGTH));
-
-            const regexp = new RegExp("^(" + globToRegexp("a".repeat(MAX_GLOB_PATTERN_LENGTH + 1)) + ")$");
-            expect(regexp.test("a".repeat(MAX_GLOB_PATTERN_LENGTH + 1))).toBe(false);
-        });
-
-        it("should treat ? as matching any single character", () => {
-            const regexp = new RegExp("^(" + globToRegexp("a?b") + ")$");
-            expect(regexp.test("axb")).toBe(true);
-            expect(regexp.test("a.b")).toBe(true);
-            expect(regexp.test("ab")).toBe(false);
-            expect(regexp.test("axxb")).toBe(false);
         });
     });
 

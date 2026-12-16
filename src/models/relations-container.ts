@@ -16,7 +16,8 @@ limitations under the License.
 
 import { Relations } from "./relations.ts";
 import { type EventType, type RelationType } from "../@types/event.ts";
-import { EventStatus, type MatrixEvent, MatrixEventEvent } from "./event.ts";
+import { EventStatus, type MatrixEvent } from "./event.ts";
+import { MatrixEventEvent } from "./event-constants.ts";
 import { type EventTimelineSet } from "./event-timeline-set.ts";
 import { type MatrixClient } from "../client.ts";
 import { type Room } from "./room.ts";

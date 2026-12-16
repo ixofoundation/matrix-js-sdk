@@ -31,22 +31,40 @@ describe("Feature detection", () => {
         const support = await buildFeatureSupportMap({
             versions: ["v1.2"],
             unstable_features: {
-                "org.matrix.msc3771": true,
-                "org.matrix.msc3773": true,
+                "org.matrix.msc3912": true,
             },
         });
-        expect(support.get(Feature.ThreadUnreadNotifications)).toBe(ServerSupport.Unstable);
+        expect(support.get(Feature.RelationBasedRedactions)).toBe(ServerSupport.Unstable);
     });
 
-    it("requires two MSCs to pass", async () => {
+    // IXO fork: features with a Matrix version that every IXO homeserver advertises no longer fall back to their MSCs.
+    it("ignores the unstable MSCs of features that have a stable Matrix version", async () => {
         const support = await buildFeatureSupportMap({
             versions: ["v1.2"],
             unstable_features: {
-                "org.matrix.msc3771": false,
+                "org.matrix.msc3440": true,
+                "org.matrix.msc3771": true,
                 "org.matrix.msc3773": true,
+                "org.matrix.msc3981": true,
+                "org.matrix.msc3952_intentional_mentions": true,
             },
         });
+        expect(support.get(Feature.Thread)).toBe(ServerSupport.Unsupported);
         expect(support.get(Feature.ThreadUnreadNotifications)).toBe(ServerSupport.Unsupported);
+        expect(support.get(Feature.RelationsRecursion)).toBe(ServerSupport.Unsupported);
+        expect(support.get(Feature.IntentionalMentions)).toBe(ServerSupport.Unsupported);
+    });
+
+    it("gives Stable for every feature with a Matrix version on what IXO homeservers advertise", async () => {
+        // Synapse 1.140 (local harness) advertises v1.1 to v1.12; 1.165 (production) v1.1 to v1.17
+        for (const last of [12, 17]) {
+            const versions = Array.from({ length: last }, (_, i) => `v1.${i + 1}`);
+            const support = await buildFeatureSupportMap({ versions, unstable_features: {} });
+            expect(support.get(Feature.Thread)).toBe(ServerSupport.Stable);
+            expect(support.get(Feature.ThreadUnreadNotifications)).toBe(ServerSupport.Stable);
+            expect(support.get(Feature.RelationsRecursion)).toBe(ServerSupport.Stable);
+            expect(support.get(Feature.IntentionalMentions)).toBe(ServerSupport.Stable);
+        }
     });
 
     it("requires two MSCs OR matrix versions to pass", async () => {

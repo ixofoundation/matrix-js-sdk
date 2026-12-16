@@ -16,7 +16,11 @@ limitations under the License.
 
 import { type RelationType } from "./@types/event.ts";
 import { type MatrixEvent } from "./models/event.ts";
-import { FILTER_RELATED_BY_REL_TYPES, FILTER_RELATED_BY_SENDERS, THREAD_RELATION_TYPE } from "./models/thread.ts";
+import {
+    FILTER_RELATED_BY_REL_TYPES,
+    FILTER_RELATED_BY_SENDERS,
+    THREAD_RELATION_TYPE,
+} from "./models/thread-constants.ts";
 
 /**
  * Checks if a value matches a given field value, which may be a * terminated

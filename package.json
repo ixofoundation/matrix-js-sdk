@@ -1,6 +1,6 @@
 {
     "name": "matrix-js-sdk",
-    "version": "45.2.0",
+    "version": "45.2.0-ixo.4",
     "description": "Matrix Client-Server SDK for Javascript",
     "engines": {
         "node": ">=22.0.0"
@@ -18,6 +18,7 @@
         "build": "pnpm build:compile && pnpm build:types",
         "build:types": "tsc -p tsconfig-build.json --emitDeclarationOnly",
         "build:compile": "babel --delete-dir-on-start -d lib --verbose --extensions \".ts,.js\" src",
+        "build:verbose": "MATRIX_SDK_KEEP_DEBUG_LOGS=1 pnpm build",
         "gendoc": "typedoc",
         "lint": "pnpm lint:types && pnpm lint:js && pnpm lint:workflows",
         "lint:js": "oxlint && oxfmt --check",
@@ -41,6 +42,112 @@
     "main": "./lib/index.js",
     "browser": "./lib/browser-index.js",
     "typings": "./lib/index.d.ts",
+    "sideEffects": [
+        "./lib/index.js",
+        "./lib/browser-index.js",
+        "./src/index.ts",
+        "./src/browser-index.ts"
+    ],
+    "exports": {
+        ".": {
+            "types": "./lib/index.d.ts",
+            "browser": "./lib/browser-index.js",
+            "default": "./lib/index.js"
+        },
+        "./types": {
+            "types": "./lib/entries/types.d.ts",
+            "default": "./lib/entries/types.js"
+        },
+        "./client": {
+            "types": "./lib/entries/client.d.ts",
+            "default": "./lib/entries/client.js"
+        },
+        "./models": {
+            "types": "./lib/entries/models.d.ts",
+            "default": "./lib/entries/models.js"
+        },
+        "./errors": {
+            "types": "./lib/entries/errors.d.ts",
+            "default": "./lib/entries/errors.js"
+        },
+        "./store-indexeddb": {
+            "types": "./lib/entries/store-indexeddb.d.ts",
+            "default": "./lib/entries/store-indexeddb.js"
+        },
+        "./crypto-api": {
+            "types": "./lib/crypto-api/index.d.ts",
+            "default": "./lib/crypto-api/index.js"
+        },
+        "./worker": {
+            "types": "./lib/indexeddb-worker.d.ts",
+            "default": "./lib/indexeddb-worker.js"
+        },
+        "./content-repo": {
+            "types": "./lib/content-repo.d.ts",
+            "default": "./lib/content-repo.js"
+        },
+        "./lib/crypto-api": {
+            "types": "./lib/crypto-api/index.d.ts",
+            "default": "./lib/crypto-api/index.js"
+        },
+        "./lib/http-api": {
+            "types": "./lib/http-api/index.d.ts",
+            "default": "./lib/http-api/index.js"
+        },
+        "./lib/matrixrtc": {
+            "types": "./lib/matrixrtc/index.d.ts",
+            "default": "./lib/matrixrtc/index.js"
+        },
+        "./lib/matrixrtc/membershipData": {
+            "types": "./lib/matrixrtc/membershipData/index.d.ts",
+            "default": "./lib/matrixrtc/membershipData/index.js"
+        },
+        "./lib/rust-crypto": {
+            "types": "./lib/rust-crypto/index.d.ts",
+            "default": "./lib/rust-crypto/index.js"
+        },
+        "./lib/store": {
+            "types": "./lib/store/index.d.ts",
+            "default": "./lib/store/index.js"
+        },
+        "./lib/*.js": {
+            "types": "./lib/*.d.ts",
+            "default": "./lib/*.js"
+        },
+        "./lib/*": {
+            "types": "./lib/*.d.ts",
+            "default": "./lib/*.js"
+        },
+        "./package.json": "./package.json"
+    },
+    "typesVersions": {
+        "*": {
+            "types": [
+                "./lib/entries/types.d.ts"
+            ],
+            "client": [
+                "./lib/entries/client.d.ts"
+            ],
+            "models": [
+                "./lib/entries/models.d.ts"
+            ],
+            "errors": [
+                "./lib/entries/errors.d.ts"
+            ],
+            "store-indexeddb": [
+                "./lib/entries/store-indexeddb.d.ts"
+            ],
+            "crypto-api": [
+                "./lib/crypto-api/index.d.ts"
+            ],
+            "worker": [
+                "./lib/indexeddb-worker.d.ts"
+            ],
+            "content-repo": [
+                "./lib/content-repo.d.ts"
+            ]
+        }
+    },
     "author": "matrix.org",
     "license": "Apache-2.0",
     "files": [
@@ -51,33 +158,18 @@
         "CONTRIBUTING.rst",
         "LICENSE",
         "README.md",
+        "IXO-FORK.md",
         "package.json",
         "release.sh"
     ],
     "dependencies": {
-        "@babel/runtime": "^8.0.7",
-        "@matrix-org/matrix-sdk-crypto-wasm": "18.9.2",
-        "another-json": "^0.2.0",
-        "bs58": "^6.0.0",
-        "content-type": "^3.1.1",
-        "loglevel": "^1.9.2",
-        "matrix-events-sdk": "0.0.1",
-        "matrix-widget-api": "^1.20.0",
-        "p-retry": "^9.0.0",
-        "re2js": "^2.8.6",
-        "sdp-transform": "^3.0.0",
-        "unhomoglyph": "^1.0.6"
+        "@matrix-org/matrix-sdk-crypto-wasm": "18.9.2"
     },
     "devDependencies": {
         "@action-validator/cli": "^0.6.0",
         "@action-validator/core": "^0.6.0",
         "@babel/cli": "^8.0.6",
         "@babel/core": "^8.0.7",
-        "@babel/plugin-proposal-decorators": "^8.0.2",
-        "@babel/plugin-transform-class-properties": "^8.0.1",
-        "@babel/plugin-transform-numeric-separator": "^8.0.1",
-        "@babel/plugin-transform-object-rest-spread": "^8.0.1",
-        "@babel/plugin-transform-runtime": "^8.0.6",
         "@babel/plugin-transform-typescript": "^8.0.6",
         "@babel/preset-env": "^8.0.7",
         "@babel/preset-typescript": "^8.0.7",
@@ -85,12 +177,15 @@
         "@matrix-org/olm": "3.2.15",
         "@types/debug": "^4.1.13",
         "@types/node": "^22.20.5",
-        "@types/sdp-transform": "^3.0.0",
         "@typescript/native": "npm:typescript@7.0.2",
         "@vitest/coverage-v8": "^5.0.5",
         "@vitest/ui": "^5.0.5",
+        "another-json": "0.2.0",
+        "bs58": "6.0.0",
         "concurrently": "^10.0.6",
+        "content-type": "3.1.1",
         "debug": "^4.4.3",
+        "events": "3.3.0",
         "fake-indexeddb": "^6.2.5",
         "fetch-mock": "^12.6.0",
         "happy-dom": "^21.0.4",
@@ -106,6 +201,7 @@
         "typedoc-plugin-mdn-links": "^5.1.1",
         "typedoc-plugin-missing-exports": "^4.1.4",
         "typescript": "npm:@typescript/typescript6@6.0.2",
+        "unhomoglyph": "^1.0.6",
         "vitest": "^5.0.5"
     }
 }

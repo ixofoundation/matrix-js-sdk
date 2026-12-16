@@ -28,6 +28,7 @@ import {
     type MatrixClient,
     TypedEventEmitter,
 } from "../../../src";
+import { setDeviceVerified, storeSessionBackupPrivateKey } from "../../test-utils/crypto-trust.ts";
 import { SyncResponder } from "../../test-utils/SyncResponder";
 import { E2EKeyReceiver } from "../../test-utils/E2EKeyReceiver";
 import { E2EKeyResponder } from "../../test-utils/E2EKeyResponder";
@@ -190,7 +191,8 @@ describe("megolm-keys backup", () => {
 
                 aliceClient = await initTestClient();
                 const aliceCrypto = aliceClient.getCrypto()!;
-                await aliceCrypto.storeSessionBackupPrivateKey(
+                await storeSessionBackupPrivateKey(
+                    aliceCrypto,
                     Buffer.from(testData.BACKUP_DECRYPTION_KEY_BASE64, "base64"),
                     testData.SIGNED_BACKUP_DATA.version,
                 );
@@ -201,7 +203,7 @@ describe("megolm-keys backup", () => {
                 // tell Alice to trust the dummy device that signed the backup, and re-check the backup.
                 // XXX: should we automatically re-check after a device becomes verified?
                 await waitForDeviceList();
-                await aliceClient.getCrypto()!.setDeviceVerified(testData.TEST_USER_ID, testData.TEST_DEVICE_ID);
+                await setDeviceVerified(aliceClient.getCrypto(), testData.TEST_USER_ID, testData.TEST_DEVICE_ID);
                 await aliceClient.getCrypto()!.checkKeyBackupAndEnable();
                 await vi.runOnlyPendingTimersAsync();
             } /* it can take a while to initialise the crypto library on the first pass, so bump up the timeout. */,
@@ -309,7 +311,7 @@ describe("megolm-keys backup", () => {
 
             // tell Alice to trust the dummy device that signed the backup
             await waitForDeviceList();
-            await aliceCrypto.setDeviceVerified(testData.TEST_USER_ID, testData.TEST_DEVICE_ID);
+            await setDeviceVerified(aliceCrypto, testData.TEST_USER_ID, testData.TEST_DEVICE_ID);
         });
 
         it("can restore from backup (Curve25519 version)", async function () {
@@ -326,7 +328,8 @@ describe("megolm-keys backup", () => {
             fetchMock.get("express:/_matrix/client/v3/room_keys/keys", fullBackup);
 
             const check = await aliceCrypto.checkKeyBackupAndEnable();
-            await aliceCrypto.storeSessionBackupPrivateKey(
+            await storeSessionBackupPrivateKey(
+                aliceCrypto,
                 decodeRecoveryKey(testData.BACKUP_DECRYPTION_KEY_BASE58),
                 check!.backupInfo.version,
             );
@@ -376,7 +379,8 @@ describe("megolm-keys backup", () => {
 
             const check = await aliceCrypto.checkKeyBackupAndEnable();
 
-            await aliceCrypto.storeSessionBackupPrivateKey(
+            await storeSessionBackupPrivateKey(
+                aliceCrypto,
                 decodeRecoveryKey(testData.BACKUP_DECRYPTION_KEY_BASE58),
                 check!.backupInfo.version,
             );
@@ -435,7 +439,8 @@ describe("megolm-keys backup", () => {
             fetchMock.get("express:/_matrix/client/v3/room_keys/keys", response);
 
             const check = await aliceCrypto.checkKeyBackupAndEnable();
-            await aliceCrypto.storeSessionBackupPrivateKey(
+            await storeSessionBackupPrivateKey(
+                aliceCrypto,
                 decodeRecoveryKey(testData.BACKUP_DECRYPTION_KEY_BASE58),
                 check!.backupInfo.version,
             );
@@ -492,7 +497,8 @@ describe("megolm-keys backup", () => {
             fetchMock.get("express:/_matrix/client/v3/room_keys/keys", response);
 
             const check = await aliceCrypto.checkKeyBackupAndEnable();
-            await aliceCrypto.storeSessionBackupPrivateKey(
+            await storeSessionBackupPrivateKey(
+                aliceCrypto,
                 decodeRecoveryKey(testData.BACKUP_DECRYPTION_KEY_BASE58),
                 check!.backupInfo.version,
             );
@@ -567,7 +573,7 @@ describe("megolm-keys backup", () => {
 
             // tell Alice to trust the dummy device that signed the backup
             await waitForDeviceList();
-            await aliceCrypto.setDeviceVerified(testData.TEST_USER_ID, testData.TEST_DEVICE_ID);
+            await setDeviceVerified(aliceCrypto, testData.TEST_USER_ID, testData.TEST_DEVICE_ID);
 
             // check that signalling is working
             const remainingZeroPromise = new Promise<void>((resolve, reject) => {
@@ -642,7 +648,7 @@ describe("megolm-keys backup", () => {
 
             // tell Alice to trust the dummy device that signed the backup
             await waitForDeviceList();
-            await aliceCrypto.setDeviceVerified(testData.TEST_USER_ID, testData.TEST_DEVICE_ID);
+            await setDeviceVerified(aliceCrypto, testData.TEST_USER_ID, testData.TEST_DEVICE_ID);
 
             // check that signalling is working
             const remainingZeroPromise = new Promise<void>((resolve) => {
@@ -739,7 +745,7 @@ describe("megolm-keys backup", () => {
 
             // tell Alice to trust the dummy device that signed the backup
             await waitForDeviceList();
-            await aliceCrypto.setDeviceVerified(testData.TEST_USER_ID, testData.TEST_DEVICE_ID);
+            await setDeviceVerified(aliceCrypto, testData.TEST_USER_ID, testData.TEST_DEVICE_ID);
 
             fetchMock.get("path:/_matrix/client/v3/room_keys/version", testData.SIGNED_BACKUP_DATA);
 
@@ -800,7 +806,7 @@ describe("megolm-keys backup", () => {
 
         // tell Alice to trust the dummy device that signed the backup
         await waitForDeviceList();
-        await aliceCrypto.setDeviceVerified(testData.TEST_USER_ID, testData.TEST_DEVICE_ID);
+        await setDeviceVerified(aliceCrypto, testData.TEST_USER_ID, testData.TEST_DEVICE_ID);
         await aliceCrypto.checkKeyBackupAndEnable();
 
         // At this point there is no backup
@@ -852,7 +858,7 @@ describe("megolm-keys backup", () => {
 
         // tell Alice to trust the dummy device that signed the backup
         await waitForDeviceList();
-        await aliceCrypto.setDeviceVerified(testData.TEST_USER_ID, testData.TEST_DEVICE_ID);
+        await setDeviceVerified(aliceCrypto, testData.TEST_USER_ID, testData.TEST_DEVICE_ID);
         await aliceCrypto.checkKeyBackupAndEnable();
 
         // At this point there is no backup
@@ -893,7 +899,7 @@ describe("megolm-keys backup", () => {
             // tell Alice to trust the dummy device that signed the backup
             await aliceClient.startClient();
             await waitForDeviceList();
-            await aliceCrypto.setDeviceVerified(testData.TEST_USER_ID, testData.TEST_DEVICE_ID);
+            await setDeviceVerified(aliceCrypto, testData.TEST_USER_ID, testData.TEST_DEVICE_ID);
 
             const result = await aliceCrypto.isKeyBackupTrusted(testData.SIGNED_BACKUP_DATA);
             expect(result).toEqual({ trusted: true, matchesDecryptionKey: false });
@@ -904,7 +910,8 @@ describe("megolm-keys backup", () => {
             const aliceCrypto = aliceClient.getCrypto()!;
 
             await aliceClient.startClient();
-            await aliceCrypto.storeSessionBackupPrivateKey(
+            await storeSessionBackupPrivateKey(
+                aliceCrypto,
                 Buffer.from(testData.BACKUP_DECRYPTION_KEY_BASE64, "base64"),
                 testData.SIGNED_BACKUP_DATA.version,
             );
@@ -918,7 +925,8 @@ describe("megolm-keys backup", () => {
             const aliceCrypto = aliceClient.getCrypto()!;
 
             await aliceClient.startClient();
-            await aliceCrypto.storeSessionBackupPrivateKey(
+            await storeSessionBackupPrivateKey(
+                aliceCrypto,
                 Buffer.from(testData.BACKUP_DECRYPTION_KEY_BASE64, "base64"),
                 testData.SIGNED_BACKUP_DATA.version,
             );
@@ -938,7 +946,7 @@ describe("megolm-keys backup", () => {
             // tell Alice to trust the dummy device that signed the backup
             await aliceClient.startClient();
             await waitForDeviceList();
-            await aliceCrypto.setDeviceVerified(testData.TEST_USER_ID, testData.TEST_DEVICE_ID);
+            await setDeviceVerified(aliceCrypto, testData.TEST_USER_ID, testData.TEST_DEVICE_ID);
 
             fetchMock.get("path:/_matrix/client/v3/room_keys/version", testData.SIGNED_BACKUP_DATA);
 
@@ -959,7 +967,8 @@ describe("megolm-keys backup", () => {
             fetchMock.get("path:/_matrix/client/v3/room_keys/version", testData.SIGNED_BACKUP_DATA);
 
             // Alice does *not* trust the device that signed the backup, but *does* have the decryption key.
-            await aliceCrypto.storeSessionBackupPrivateKey(
+            await storeSessionBackupPrivateKey(
+                aliceCrypto,
                 Buffer.from(testData.BACKUP_DECRYPTION_KEY_BASE64, "base64"),
                 testData.SIGNED_BACKUP_DATA.version,
             );
@@ -993,7 +1002,7 @@ describe("megolm-keys backup", () => {
             // tell Alice to trust the dummy device that signed the backup
             await aliceClient.startClient();
             await waitForDeviceList();
-            await aliceCrypto.setDeviceVerified(testData.TEST_USER_ID, testData.TEST_DEVICE_ID);
+            await setDeviceVerified(aliceCrypto, testData.TEST_USER_ID, testData.TEST_DEVICE_ID);
 
             fetchMock.getOnce("path:/_matrix/client/v3/room_keys/version", testData.SIGNED_BACKUP_DATA);
 
@@ -1018,7 +1027,7 @@ describe("megolm-keys backup", () => {
             // tell Alice to trust the dummy device that signed the backup
             await aliceClient.startClient();
             await waitForDeviceList();
-            await aliceCrypto.setDeviceVerified(testData.TEST_USER_ID, testData.TEST_DEVICE_ID);
+            await setDeviceVerified(aliceCrypto, testData.TEST_USER_ID, testData.TEST_DEVICE_ID);
 
             fetchMock.getOnce("path:/_matrix/client/v3/room_keys/version", testData.SIGNED_BACKUP_DATA);
 
@@ -1043,7 +1052,7 @@ describe("megolm-keys backup", () => {
             // tell Alice to trust the dummy device that signed the backup
             await aliceClient.startClient();
             await waitForDeviceList();
-            await aliceCrypto.setDeviceVerified(testData.TEST_USER_ID, testData.TEST_DEVICE_ID);
+            await setDeviceVerified(aliceCrypto, testData.TEST_USER_ID, testData.TEST_DEVICE_ID);
 
             fetchMock.getOnce("path:/_matrix/client/v3/room_keys/version", testData.SIGNED_BACKUP_DATA);
 
@@ -1075,7 +1084,8 @@ describe("megolm-keys backup", () => {
 
             aliceClient = await initTestClient();
             const aliceCrypto = aliceClient.getCrypto()!;
-            await aliceCrypto.storeSessionBackupPrivateKey(
+            await storeSessionBackupPrivateKey(
+                aliceCrypto,
                 Buffer.from(testData.BACKUP_DECRYPTION_KEY_BASE64, "base64"),
                 testData.SIGNED_BACKUP_DATA.version,
             );
@@ -1086,7 +1096,7 @@ describe("megolm-keys backup", () => {
             // tell Alice to trust the dummy device that signed the backup, and re-check the backup.
             // XXX: should we automatically re-check after a device becomes verified?
             await waitForDeviceList();
-            await aliceClient.getCrypto()!.setDeviceVerified(testData.TEST_USER_ID, testData.TEST_DEVICE_ID);
+            await setDeviceVerified(aliceClient.getCrypto(), testData.TEST_USER_ID, testData.TEST_DEVICE_ID);
             await aliceClient.getCrypto()!.checkKeyBackupAndEnable();
         });
 
@@ -1145,7 +1155,8 @@ describe("megolm-keys backup", () => {
             fetchMock.modifyRoute("room-keys-version", { response: newBackup });
             // suppose the new key is now known
             const aliceCrypto = aliceClient.getCrypto()!;
-            await aliceCrypto.storeSessionBackupPrivateKey(
+            await storeSessionBackupPrivateKey(
+                aliceCrypto,
                 Buffer.from(testData.BACKUP_DECRYPTION_KEY_BASE64, "base64"),
                 newBackup.version,
             );

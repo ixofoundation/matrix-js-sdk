@@ -16,7 +16,8 @@ limitations under the License.
 
 import { PollingCachedValue } from "./pollingCachedValue.ts";
 import { type Transport } from "./matrixrtc/index.ts";
-import { ClientEvent, type MatrixClient } from "./client.ts";
+import { type MatrixClient } from "./client.ts";
+import { ClientEvent } from "./client-constants.ts";
 import { type Logger } from "./logger.ts";
 import { MatrixError } from "./http-api/index.ts";
 

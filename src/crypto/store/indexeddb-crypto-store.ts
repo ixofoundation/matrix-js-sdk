@@ -15,9 +15,7 @@ limitations under the License.
 */
 
 import { logger, type Logger } from "../../logger.ts";
-import { LocalStorageCryptoStore } from "./localStorage-crypto-store.ts";
 import { MemoryCryptoStore } from "./memory-crypto-store.ts";
-import * as IndexedDBCryptoStoreBackend from "./indexeddb-crypto-store-backend.ts";
 import { InvalidCryptoStoreError, InvalidCryptoStoreState } from "../../errors.ts";
 import * as IndexedDBHelpers from "../../indexeddb-helpers.ts";
 import {
@@ -143,38 +141,44 @@ export class IndexedDBCryptoStore implements CryptoStore {
             return this.backendPromise;
         }
 
-        this.backendPromise = new Promise<CryptoStore>((resolve, reject) => {
-            if (!this.indexedDB) {
-                reject(new Error("no indexeddb support available"));
-                return;
-            }
+        // IXO fork: the IndexedDB backend (and the localStorage fallback below) are loaded on first use, so that
+        // apps which only construct this store (to offer a legacy store for migration) do not load them up front.
+        this.backendPromise = import("./indexeddb-crypto-store-backend.ts")
+            .then(
+                (IndexedDBCryptoStoreBackend) =>
+                    new Promise<CryptoStore>((resolve, reject) => {
+                        if (!this.indexedDB) {
+                            reject(new Error("no indexeddb support available"));
+                            return;
+                        }
 
-            logger.log(`connecting to indexeddb ${this.dbName}`);
+                        logger.log(`connecting to indexeddb ${this.dbName}`);
 
-            const req = this.indexedDB.open(this.dbName, IndexedDBCryptoStoreBackend.VERSION);
+                        const req = this.indexedDB.open(this.dbName, IndexedDBCryptoStoreBackend.VERSION);
 
-            req.onupgradeneeded = (ev): void => {
-                const db = req.result;
-                const oldVersion = ev.oldVersion;
-                IndexedDBCryptoStoreBackend.upgradeDatabase(db, oldVersion);
-            };
+                        req.onupgradeneeded = (ev): void => {
+                            const db = req.result;
+                            const oldVersion = ev.oldVersion;
+                            IndexedDBCryptoStoreBackend.upgradeDatabase(db, oldVersion);
+                        };
 
-            req.onblocked = (): void => {
-                logger.log(`can't yet open IndexedDBCryptoStore because it is open elsewhere`);
-            };
+                        req.onblocked = (): void => {
+                            logger.log(`can't yet open IndexedDBCryptoStore because it is open elsewhere`);
+                        };
 
-            req.onerror = (ev): void => {
-                logger.log("Error connecting to indexeddb", ev);
-                reject(req.error);
-            };
+                        req.onerror = (ev): void => {
+                            logger.log("Error connecting to indexeddb", ev);
+                            reject(req.error);
+                        };
 
-            req.onsuccess = (): void => {
-                const db = req.result;
+                        req.onsuccess = (): void => {
+                            const db = req.result;
 
-                logger.log(`connected to indexeddb ${this.dbName}`);
-                resolve(new IndexedDBCryptoStoreBackend.Backend(db));
-            };
-        })
+                            logger.log(`connected to indexeddb ${this.dbName}`);
+                            resolve(new IndexedDBCryptoStoreBackend.Backend(db));
+                        };
+                    }),
+            )
             .then((backend) => {
                 // Edge has IndexedDB but doesn't support compund keys which we use fairly extensively.
                 // Try a dummy query which will fail if the browser doesn't support compund keys, so
@@ -192,7 +196,7 @@ export class IndexedDBCryptoStore implements CryptoStore {
                     )
                     .then(() => backend);
             })
-            .catch((e) => {
+            .catch(async (e) => {
                 if (e.name === "VersionError") {
                     logger.warn("Crypto DB is too new for us to use!", e);
                     // don't fall back to a different store: the user has crypto data
@@ -205,6 +209,7 @@ export class IndexedDBCryptoStore implements CryptoStore {
                     if (!(globalThis.localStorage instanceof Storage)) {
                         throw new Error("localStorage is not available");
                     }
+                    const { LocalStorageCryptoStore } = await import("./localStorage-crypto-store.ts");
                     return new LocalStorageCryptoStore(globalThis.localStorage);
                 } catch (e) {
                     logger.warn(`Unable to open localStorage: falling back to in-memory store: ${e}`);

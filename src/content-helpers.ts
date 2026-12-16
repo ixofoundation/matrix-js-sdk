@@ -1,22 +1,5 @@
-/*
-Copyright 2018 - 2022 The Matrix.org Foundation C.I.C.
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-*/
-
-import { type MBeaconEventContent, type MBeaconInfoContent, type MBeaconInfoEventContent } from "./@types/beacon.ts";
 import { MsgType } from "./@types/event.ts";
-import { type IMessageRendering, M_TEXT, REFERENCE_RELATION } from "./@types/extensible_events.ts";
+import { type IMessageRendering, M_TEXT } from "./@types/extensible_events.ts";
 import { isProvided } from "./extensible_events_v1/utilities.ts";
 import {
     M_ASSET,
@@ -218,81 +201,4 @@ export const parseTopicContent = (content: MRoomTopicEventContent): TopicState =
         mtopic?.find((r) => !isProvided(r.mimetype) || r.mimetype === "text/plain")?.body ?? content.topic ?? undefined;
     const html = mtopic?.find((r) => r.mimetype === "text/html")?.body;
     return { text, html };
-};
-
-/**
- * Beacon event helpers
- */
-export type MakeBeaconInfoContent = (
-    timeout: number,
-    isLive?: boolean,
-    description?: string,
-    assetType?: LocationAssetType,
-    timestamp?: number,
-) => MBeaconInfoEventContent;
-
-export const makeBeaconInfoContent: MakeBeaconInfoContent = (timeout, isLive, description, assetType, timestamp) => ({
-    description,
-    timeout,
-    live: isLive,
-    [M_TIMESTAMP.name]: timestamp || Date.now(),
-    [M_ASSET.name]: {
-        type: assetType ?? LocationAssetType.Self,
-    },
-});
-
-export type BeaconInfoState = MBeaconInfoContent & {
-    assetType?: LocationAssetType;
-    timestamp?: number;
-};
-/**
- * Flatten beacon info event content
- */
-export const parseBeaconInfoContent = (content: MBeaconInfoEventContent): BeaconInfoState => {
-    const { description, timeout, live } = content;
-    const timestamp = M_TIMESTAMP.findIn<number>(content) ?? undefined;
-    const asset = M_ASSET.findIn<MAssetContent>(content);
-
-    return {
-        description,
-        timeout,
-        live,
-        assetType: asset?.type,
-        timestamp,
-    };
-};
-
-export type MakeBeaconContent = (
-    uri: string,
-    timestamp: number,
-    beaconInfoEventId: string,
-    description?: string,
-) => MBeaconEventContent;
-
-export const makeBeaconContent: MakeBeaconContent = (uri, timestamp, beaconInfoEventId, description) => ({
-    [M_LOCATION.name]: {
-        description,
-        uri,
-    },
-    [M_TIMESTAMP.name]: timestamp,
-    "m.relates_to": {
-        rel_type: REFERENCE_RELATION.name,
-        event_id: beaconInfoEventId,
-    },
-});
-
-export type BeaconLocationState = Omit<MLocationContent, "uri"> & {
-    uri?: string; // override from MLocationContent to allow optionals
-    timestamp?: number;
-};
-
-export const parseBeaconContent = (content: MBeaconEventContent): BeaconLocationState => {
-    const location = M_LOCATION.findIn<MLocationContent>(content);
-    const timestamp = M_TIMESTAMP.findIn<number>(content) ?? undefined;
-
-    return {
-        description: location?.description,
-        uri: location?.uri,
-        timestamp,
-    };
 };

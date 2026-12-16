@@ -16,7 +16,7 @@ limitations under the License.
 
 import { type MatrixEvent } from "./event.ts";
 import { type Room } from "./room.ts";
-import { inMainTimelineForReceipt, threadIdForReceipt } from "../client.ts";
+import { inMainTimelineForReceipt, threadIdForReceipt } from "../thread-utils.ts";
 
 /**
  * Determine the order of two events in a room.

@@ -14,7 +14,10 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-import { type Optional } from "matrix-events-sdk";
+/**
+ * Represents an optional type: can either be T or a falsy value.
+ */
+export type Optional<T> = T | null | undefined;
 
 /**
  * Determines if the given optional was provided a value.
@@ -23,13 +26,4 @@ import { type Optional } from "matrix-events-sdk";
  */
 export function isProvided<T>(s: Optional<T>): s is T {
     return s !== null && s !== undefined;
-}
-
-/**
- * Determines if the given optional string is a defined string.
- * @param s - The input string.
- * @returns True if the input is a defined string.
- */
-export function isOptionalAString(s: Optional<string>): s is string {
-    return isProvided(s) && typeof s === "string";
 }

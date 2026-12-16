@@ -99,6 +99,8 @@ import { KnownMembership } from "../../../src/@types/membership";
 import { RustBackupManager, type KeyBackup } from "../../../src/rust-crypto/backup.ts";
 import { type RustCrypto } from "../../../src/rust-crypto/rust-crypto.ts";
 import { CryptoEvent } from "../../../src/crypto-api";
+import { type IMegolmSessionData } from "../../../src/@types/crypto.ts";
+import { type ISavedSync } from "../../../src/store/index.ts";
 
 afterEach(() => {
     // reset fake-indexeddb after each test, to make sure we don't leak connections
@@ -354,6 +356,139 @@ describe("crypto", () => {
         // it probably won't be decrypted yet, because it takes a while to process the olm keys
         const decryptedEvent = await testUtils.awaitDecryption(event, { waitOnDecryptionFailure: true });
         expect(decryptedEvent.getContent().body).toEqual("42");
+    });
+
+    // Upstream decrypted every encrypted event of a sync timeline as a side effect of the poll/beacon
+    // scan (`injectRoomEvents` → `processBeaconEvents` → `room.processPollEvents`). The fork removed polls
+    // and beacons (45.2.0-ixo.3) and with them that decryption: only `decryptCriticalEvents` was left, which
+    // covers the last event (or the events from the read receipt on). These tests decrypt for real with the
+    // rust crypto and never ask for decryption themselves: the SDK must have done it.
+    describe("decrypts every encrypted event of a sync timeline, not only the last one", () => {
+        const BODIES = ["m1", "m2", "m3", "m4"];
+
+        /** Encrypts one message per body with `groupSession`, oldest first. */
+        function encryptMessages(groupSession: Olm.OutboundGroupSession): IEvent[] {
+            return BODIES.map((body) =>
+                encryptMegolmEvent({
+                    senderKey: testSenderKey,
+                    groupSession,
+                    room_id: ROOM_ID,
+                    plaintext: { content: { body, msgtype: "m.text" } },
+                }),
+            );
+        }
+
+        /** The room key of `groupSession` as an export, as the crypto store holds it from an earlier visit. */
+        function exportGroupSession(groupSession: Olm.OutboundGroupSession): IMegolmSessionData {
+            const inbound = new Olm.InboundGroupSession();
+            try {
+                inbound.create(groupSession.session_key());
+                return {
+                    algorithm: "m.megolm.v1.aes-sha2",
+                    room_id: ROOM_ID,
+                    sender_key: testSenderKey,
+                    session_id: groupSession.session_id(),
+                    session_key: inbound.export_session(inbound.first_known_index()),
+                    sender_claimed_keys: { ed25519: JSON.parse(testOlmAccount.identity_keys()).ed25519 },
+                    forwarding_curve25519_key_chain: [],
+                };
+            } finally {
+                inbound.free();
+            }
+        }
+
+        /** Waits (up to 5 s) until every event of the room's live timeline is decrypted; returns their bodies. */
+        async function waitForAllDecrypted(): Promise<string[]> {
+            return vi.waitFor(
+                () => {
+                    const events = aliceClient.getRoom(ROOM_ID)?.getLiveTimeline().getEvents() ?? [];
+                    expect(events.map((e) => e.getContent().body)).toEqual(BODIES);
+                    expect(events.every((e) => e.getType() === "m.room.message" && !e.isDecryptionFailure())).toBe(
+                        true,
+                    );
+                    return events.map((e) => e.getContent().body as string);
+                },
+                { timeout: 5000, interval: 20 },
+            );
+        }
+
+        it("in a live sync that also brings the room key", async () => {
+            expectAliceKeyQuery({ device_keys: { "@alice:localhost": {} }, failures: {} });
+            await startClientAndAwaitFirstSync();
+
+            const p2pSession = await createOlmSession(testOlmAccount, keyReceiver);
+            const groupSession = new Olm.OutboundGroupSession();
+            groupSession.create();
+            const roomKeyEncrypted = encryptGroupSessionKey({
+                recipient: aliceClient.getUserId()!,
+                recipientCurve25519Key: keyReceiver.getDeviceKey(),
+                recipientEd25519Key: keyReceiver.getSigningKey(),
+                olmAccount: testOlmAccount,
+                p2pSession: p2pSession,
+                groupSession: groupSession,
+                room_id: ROOM_ID,
+            });
+
+            syncResponder.sendOrQueueSyncResponse({
+                next_batch: 2,
+                to_device: { events: [roomKeyEncrypted] },
+                rooms: { join: { [ROOM_ID]: { timeline: { events: encryptMessages(groupSession) } } } },
+            });
+            await syncPromise(aliceClient);
+
+            expect(await waitForAllDecrypted()).toEqual(BODIES);
+        });
+
+        it("in the initial sync of a cold start, with the room key already in the crypto store", async () => {
+            const groupSession = new Olm.OutboundGroupSession();
+            groupSession.create();
+            await aliceClient.getCrypto()!.importRoomKeys([exportGroupSession(groupSession)]);
+
+            expectAliceKeyQuery({ device_keys: { "@alice:localhost": {} }, failures: {} });
+            mockInitialApiRequests(aliceClient.getHomeserverUrl());
+            syncResponder.sendOrQueueSyncResponse({
+                next_batch: 1,
+                rooms: { join: { [ROOM_ID]: { timeline: { events: encryptMessages(groupSession) } } } },
+            });
+            aliceClient.startClient();
+            await syncPromise(aliceClient);
+
+            expect(await waitForAllDecrypted()).toEqual(BODIES);
+        });
+
+        it("in the saved sync of a warm start (page reload), before any live sync answers", async () => {
+            const groupSession = new Olm.OutboundGroupSession();
+            groupSession.create();
+            await aliceClient.getCrypto()!.importRoomKeys([exportGroupSession(groupSession)]);
+
+            const saved: ISavedSync = {
+                nextBatch: "s_saved",
+                roomsData: {
+                    invite: {},
+                    leave: {},
+                    knock: {},
+                    join: {
+                        [ROOM_ID]: {
+                            timeline: { events: encryptMessages(groupSession), prev_batch: "p0", limited: false },
+                            state: { events: [] },
+                        } as any,
+                    },
+                },
+                accountData: [],
+            };
+            vi.spyOn(aliceClient.store, "getSavedSync").mockResolvedValue(saved);
+            vi.spyOn(aliceClient.store, "getSavedSyncToken").mockResolvedValue(saved.nextBatch);
+            const fromCache: boolean[] = [];
+            aliceClient.on(ClientEvent.Sync, (_state, _old, data) => fromCache.push(!!data?.fromCache));
+
+            expectAliceKeyQuery({ device_keys: { "@alice:localhost": {} }, failures: {} });
+            mockInitialApiRequests(aliceClient.getHomeserverUrl());
+            // No live sync is answered: only the saved sync is processed.
+            aliceClient.startClient();
+
+            expect(await waitForAllDecrypted()).toEqual(BODIES);
+            expect(fromCache).toEqual([true]);
+        });
     });
 
     describe("Unable to decrypt error codes", function () {

@@ -1,6 +1,6 @@
 {
     "name": "matrix-js-sdk",
-    "version": "45.2.0-ixo.3",
+    "version": "45.2.0-ixo.4",
     "description": "Matrix Client-Server SDK for Javascript",
     "engines": {
         "node": ">=22.0.0"

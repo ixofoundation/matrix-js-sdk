@@ -2029,6 +2029,31 @@ export class SyncApi {
             timelineWasEmpty,
             addToState: stateAfterEventList === undefined,
         });
+        if (timelineEventList?.length) void this.decryptTimelineEvents(timelineEventList);
+    }
+
+    /**
+     * Decrypts every encrypted event of a sync timeline batch, oldest first and one at a time, without
+     * holding up sync processing (not awaited by the caller).
+     *
+     * Upstream (v45.2.0) did this as a side effect of the poll scan: `injectRoomEvents` ended with
+     * `client.processBeaconEvents(room, timelineEventList)` → `room.processPollEvents(events)`, which
+     * awaited `decryptEventIfNeeded` for every encrypted event of the batch, for live, cached (warm
+     * start) and left-room batches alike. The joined-room timeline is mapped without decryption and
+     * `Room.decryptCriticalEvents` only covers the events from the read receipt on (or the last one), so
+     * without this the older encrypted events of a sync are never decrypted and stay `m.room.encrypted`
+     * until the app decrypts them itself. Polls and beacons are gone from this fork; this keeps the
+     * decryption they did, at the same point and in the same order.
+     */
+    private async decryptTimelineEvents(events: MatrixEvent[]): Promise<void> {
+        for (const event of events) {
+            if (!event.isEncrypted()) continue;
+            try {
+                await this.client.decryptEventIfNeeded(event);
+            } catch (err) {
+                this.syncOpts.logger.warn("Error decrypting timeline event", event.getId(), err);
+            }
+        }
     }
 
     /**

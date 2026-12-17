@@ -26,9 +26,11 @@ after start instead of four.
 
 ## Who may use it
 
-Only the **IXO Portal** and the **Yo wallet**. Every removal was checked against the source of both apps,
-`@ixo/matrix-crdt` and the Portal's editor package. Any other consumer must do the same check first (see
-"Restoring a removed feature"). Do not publish this package to npm under the name `matrix-js-sdk`.
+Only the **IXO Portal**, the **Yo wallet** and **Jambo** (ixofoundation/jambo, since 45.2.0-ixo.4, Dec 2026). Every
+removal was checked against the source of the Portal and Yo, `@ixo/matrix-crdt` and the Portal's editor package. For
+Jambo, every SDK method it calls was checked to exist in the fork, and its browser suite (sign-in, Data Store,
+encrypted chat, reload) passed on it. Any other consumer must do the same check first (see "Restoring a removed
+feature"). Do not publish this package to npm under the name `matrix-js-sdk`.
 
 ## Browser floor
 
@@ -36,6 +38,11 @@ Only the **IXO Portal** and the **Yo wallet**. Every removal was checked against
 not lowered). Next 16's default browserslist is exactly that. An app that bundles `lib/` again must not lower it
 (Yo: esbuild `target`; Portal: no browserslist older than Chrome 91 / Safari 14.1 / Firefox 90). Older browsers fail
 to parse the code (Yo shows "Chats with people need a newer browser").
+
+Jambo (Next 12, which does not compile `node_modules`) ships `lib/` as it is to Chrome 85 / Safari 14.1 /
+Firefox 79. That works because `lib/` uses no syntax newer than class fields, static fields and `??=` (checked for
+45.2.0-ixo.4). Jambo adds `Promise.withResolvers` itself. A release that uses newer syntax (`#private`, static
+blocks, regex lookbehind) breaks Jambo: tell its maintainers first.
 
 ## What was removed
 
@@ -227,6 +234,8 @@ Yo wallet (npm), `package.json`:
 },
 "overrides": { "@matrix-org/matrix-sdk-crypto-wasm": "$@matrix-org/matrix-sdk-crypto-wasm" }
 ```
+
+Jambo (yarn 1), `package.json`: the same two URLs under `dependencies` and again under `resolutions`.
 
 The fork's own dependency on the wasm stays the registry version `18.9.2`: without the override an app still gets a
 working (stock) wasm, and no URL sub-dependency is needed.
